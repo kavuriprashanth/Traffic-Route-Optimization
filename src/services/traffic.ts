@@ -37,6 +37,20 @@ export class TrafficService {
     }
   }
 
+  setTimeFromClockString(clockStr?: string) {
+    if (!clockStr) return;
+    const match = clockStr.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+    if (!match) return;
+    let hours = parseInt(match[1], 10);
+    const minutes = parseInt(match[2], 10);
+    const meridiem = (match[3] || '').toUpperCase();
+    if (meridiem === 'PM' && hours < 12) hours += 12;
+    if (meridiem === 'AM' && hours === 12) hours = 0;
+    this.timeOfDayHour = hours;
+    this.timeOfDayMinute = minutes;
+    this.timeOfDay = hours + minutes / 60;
+  }
+
   getPeriodInfo(): PeakPeriodInfo {
     const hr = this.timeOfDay;
     if (this.dayOfWeek === 'weekday') {
@@ -81,12 +95,12 @@ export class TrafficService {
     const isTechHub = edge.id.includes('gachibowli') || edge.id.includes('hitec') || edge.id.includes('jubilee');
     const hubMultiplier = isTechHub && period.isPeak ? 1.35 : 1.0;
 
-    const simulatedVolume = edge.capacity * baseLoadRatio * period.factor * hubMultiplier;
+    const simulatedVolume = edge.capacity * baseLoadRatio * period.factor * hubMultiplier * this.rushHourMultiplier;
     return Math.round(simulatedVolume);
   }
 
   getEdgeMetrics(edge: RoadEdge): EdgeTrafficMetrics {
-    let cap = edge.capacity;
+    let cap = edge.capacity * Math.max(0.5, this.weatherFactor);
     const isIncident = this.incidents.has(edge.id);
     const incidentData = this.incidents.get(edge.id);
 

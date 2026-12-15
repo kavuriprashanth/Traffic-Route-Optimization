@@ -1,25 +1,19 @@
-import React, { useState } from 'react';
-import { 
-  BarChart3, Cpu, Zap, Activity, Clock, 
-  Fuel, ShieldCheck, CheckCircle2, Sliders, ArrowUpRight 
-} from 'lucide-react';
-import { OptimizationWeights } from '../models/algorithm';
+import React from 'react';
+import { BarChart3 } from 'lucide-react';
+import { RouteResult } from '../models/route';
 
-export default function AlgorithmComparisonPage() {
-  const [weights, setWeights] = useState<OptimizationWeights>({
-    timeWeight: 0.35,
-    congestionWeight: 0.30,
-    distanceWeight: 0.15,
-    fuelWeight: 0.10,
-    emissionsWeight: 0.10
-  });
+interface AlgorithmComparisonPageProps {
+  liveRoutes?: RouteResult[];
+}
+
+export default function AlgorithmComparisonPage({ liveRoutes = [] }: AlgorithmComparisonPageProps) {
 
   const algorithmData = [
     {
       key: 'QIGA',
       name: 'Quantum-Inspired Genetic Algorithm (QIGA)',
       tag: 'Pareto Optimal',
-      color: '#06b6d4',
+      color: '#00D9FF',
       timeMin: 22.4,
       distanceKm: 14.8,
       congestionIndex: 0.28,
@@ -49,7 +43,7 @@ export default function AlgorithmComparisonPage() {
       key: 'DIJKSTRA',
       name: 'Classical Dijkstra Shortest Path',
       tag: 'Shortest Distance',
-      color: '#a855f7',
+      color: '#9270FF',
       timeMin: 31.5,
       distanceKm: 13.9,
       congestionIndex: 0.76,
@@ -64,7 +58,7 @@ export default function AlgorithmComparisonPage() {
       key: 'QUBO',
       name: 'QUBO Simulated Quantum Annealing',
       tag: 'Energy Minimization',
-      color: '#f59e0b',
+      color: '#FFB547',
       timeMin: 23.9,
       distanceKm: 15.1,
       congestionIndex: 0.34,
@@ -78,38 +72,83 @@ export default function AlgorithmComparisonPage() {
   ];
 
   return (
-    <div style={{ padding: '1.5rem', maxWidth: '1400px', margin: '0 auto', color: '#f1f5f9' }}>
-      {/* Header */}
-      <div style={{ marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-          <BarChart3 size={22} color="#a855f7" />
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 800, margin: 0, color: '#fff' }}>
-            Algorithm Comparison & Benchmark Matrix
+    <div className="platform-page-scroll">
+    <div style={{ maxWidth: '1360px', margin: '0 auto', color: '#F1F5F9' }}>
+      <div style={{ marginBottom: '1.25rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.25rem' }}>
+          <BarChart3 size={20} color="#00D9FF" />
+          <h1 style={{ fontSize: '1.3rem', fontWeight: 700, margin: 0, color: '#F1F5F9' }}>
+            Route &amp; Algorithm Comparison
           </h1>
         </div>
-        <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: 0 }}>
-          Theoretical and benchmarked evaluation across Quantum-Inspired, Heuristic, and Classical Graph Solvers.
+        <p style={{ fontSize: '0.82rem', color: '#94A3B8', margin: 0 }}>
+          Live computed route trade-offs and theoretical evaluation across Quantum-Inspired, Heuristic, and Classical solvers.
         </p>
       </div>
 
-      {/* Comparison Grid */}
+      {liveRoutes.length > 0 && (
+        <div style={{
+          background: '#0C1929',
+          borderRadius: '12px',
+          border: '1px solid rgba(0, 217, 255, 0.24)',
+          padding: '1.1rem 1.25rem',
+          marginBottom: '1.5rem'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <h2 style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0, color: '#00D9FF' }}>
+              Active Route Optimization Results
+            </h2>
+            <span className="simulated-badge">LIVE SESSION</span>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.16)', color: '#94A3B8' }}>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Route / Strategy</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>ETA</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Distance</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Peak V/C</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Fuel (est.)</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>CO₂ (est.)</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {liveRoutes.map((r) => (
+                  <tr key={r.algorithm} style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.08)', color: '#F1F5F9' }}>
+                    <td style={{ padding: '0.6rem 0.5rem', fontWeight: 600 }}>{r.algorithmName || r.algorithm}</td>
+                    <td className="mono" style={{ padding: '0.6rem 0.5rem', color: '#00D9FF' }}>{r.travelTimeMins} min</td>
+                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.distanceKm} km</td>
+                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{(r.maxVcRatio ?? 0).toFixed(2)}</td>
+                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.fuelLitres} L</td>
+                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.co2Kg} kg</td>
+                    <td className="mono" style={{ padding: '0.6rem 0.5rem', color: '#18C98B', fontWeight: 600 }}>
+                      {r.optimizationScore !== undefined ? r.optimizationScore.toFixed(2) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div style={{ 
         display: 'grid', 
-        gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', 
-        gap: '1.25rem', 
-        marginBottom: '2rem' 
+        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', 
+        gap: '1rem', 
+        marginBottom: '1.5rem' 
       }}>
         {algorithmData.map(alg => (
           <div
             key={alg.key}
             style={{
-              background: '#1e293b',
-              border: `1px solid ${alg.color}44`,
+              background: '#0C1929',
+              border: '1px solid rgba(148, 163, 184, 0.16)',
               borderRadius: '12px',
-              padding: '1.25rem',
+              padding: '1.15rem',
               position: 'relative',
-              overflow: 'hidden',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.25)'
+              overflow: 'hidden'
             }}
           >
             <div style={{
@@ -191,11 +230,10 @@ export default function AlgorithmComparisonPage() {
         ))}
       </div>
 
-      {/* Comparative Evaluation Table */}
       <div style={{
-        background: '#1e293b',
+        background: '#0C1929',
         borderRadius: '12px',
-        border: '1px solid #334155',
+        border: '1px solid rgba(148, 163, 184, 0.16)',
         padding: '1.25rem'
       }}>
         <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#f8fafc' }}>
@@ -251,6 +289,7 @@ export default function AlgorithmComparisonPage() {
           </table>
         </div>
       </div>
+    </div>
     </div>
   );
 }

@@ -15,30 +15,40 @@ export default function TrafficScenarioModal({
   trafficModel,
   onTrafficModelChange
 }: TrafficScenarioModalProps) {
-  if (!isOpen) return null;
-
   const [activePreset, setActivePreset] = useState<'morning' | 'midday' | 'evening' | 'night'>('morning');
-  const [rushFactor, setRushFactor] = useState<number>(1.2);
-  const [weather, setWeather] = useState<'clear' | 'rain' | 'storm'>('clear');
+  const [rushFactor, setRushFactor] = useState<number>(trafficModel.rushHourMultiplier || 1.0);
+  const [weather, setWeather] = useState<'clear' | 'rain' | 'storm'>(
+    trafficModel.weatherFactor <= 0.7 ? 'storm' : trafficModel.weatherFactor < 1.0 ? 'rain' : 'clear'
+  );
+
+  if (!isOpen) return null;
 
   const handleApplyPreset = (preset: 'morning' | 'midday' | 'evening' | 'night') => {
     setActivePreset(preset);
     if (preset === 'morning') {
+      trafficModel.timeOfDay = 8.5;
       trafficModel.timeOfDayHour = 8;
       trafficModel.timeOfDayMinute = 30;
-      setRushFactor(1.35);
+      trafficModel.rushHourMultiplier = 1.25;
+      setRushFactor(1.25);
     } else if (preset === 'midday') {
+      trafficModel.timeOfDay = 13.0;
       trafficModel.timeOfDayHour = 13;
       trafficModel.timeOfDayMinute = 0;
-      setRushFactor(0.85);
+      trafficModel.rushHourMultiplier = 0.9;
+      setRushFactor(0.9);
     } else if (preset === 'evening') {
+      trafficModel.timeOfDay = 18.5;
       trafficModel.timeOfDayHour = 18;
       trafficModel.timeOfDayMinute = 30;
-      setRushFactor(1.45);
+      trafficModel.rushHourMultiplier = 1.35;
+      setRushFactor(1.35);
     } else if (preset === 'night') {
+      trafficModel.timeOfDay = 23.0;
       trafficModel.timeOfDayHour = 23;
       trafficModel.timeOfDayMinute = 0;
-      setRushFactor(0.5);
+      trafficModel.rushHourMultiplier = 0.6;
+      setRushFactor(0.6);
     }
     onTrafficModelChange();
   };
@@ -201,10 +211,10 @@ export default function TrafficScenarioModal({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
               {[
-                { id: 'panjagutta_incident', name: 'Panjagutta Flyover Jam' },
-                { id: 'begumpet_incident', name: 'Begumpet Airport Road Closure' },
-                { id: 'jubilee_incident', name: 'Jubilee Hills Road 36 Repair' },
-                { id: 'mehdipatnam_incident', name: 'PVNR Expressway Breakdown' }
+                { id: 'rd_jubilee_panjagutta', name: 'Panjagutta - Jubilee Hills Rd 2' },
+                { id: 'rd_begumpet_paradise', name: 'Begumpet - Paradise SP Road' },
+                { id: 'rd_hitec_jubilee', name: 'HITEC City - Jubilee Hills Rd 36' },
+                { id: 'rd_gachibowli_mehdipatnam', name: 'Old Mumbai Hwy (Gachibowli - Mehdipatnam)' }
               ].map(corridor => {
                 const isActive = trafficModel.incidents.has(corridor.id);
                 return (

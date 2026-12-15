@@ -6,8 +6,9 @@ network topology state, and real-time traffic prediction.
 import time
 import math
 from typing import Dict, Any, List, Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # Internal algorithm and network engines
@@ -31,13 +32,23 @@ app = FastAPI(
     version="1.0.0"
 )
 
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+_allowed_origins = [origin.strip() for origin in _raw_origins.split(",") if origin.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Accept"],
 )
+
+@app.exception_handler(Exception)
+async def global_exception_handler(_request: Request, _exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal optimization engine error. Please verify request parameters."}
+    )
 
 # Persistent singleton network model
 active_network = TrafficNetwork(name="Sioux Falls Benchmark Network")
@@ -130,6 +141,9 @@ def optimize_route(req: RouteOptimizeRequest):
 
     weights_dict = req.weights.model_dump() if req.weights else {}
     algo = (req.algorithm or "QGA").upper()
+    valid_algos = {"QGA", "QIGA", "QUBO", "CGA", "DIJKSTRA", "ASTAR", "ALL"}
+    if algo not in valid_algos:
+        raise HTTPException(status_code=400, detail=f"Unsupported algorithm '{req.algorithm}'. Expected one of: {sorted(valid_algos)}")
 
     results = {}
 
@@ -200,6 +214,8 @@ def optimize_route(req: RouteOptimizeRequest):
         }
 
     # Select primary response
+    if not results:
+        raise HTTPException(status_code=400, detail="No optimization results produced for requested algorithm.")
     primary_key = "QGA" if "QGA" in results else list(results.keys())[0]
 
     return {

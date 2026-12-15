@@ -10,15 +10,14 @@ import { OptimizationWeights } from '../models/algorithm';
 import { useGpsTracker, GpsPosition } from '../hooks/useGpsTracker';
 import { distanceInMeters, distanceToPolylineMeters, calculateRemainingDistanceKm } from '../services/navigation';
 
-import { Sparkles } from 'lucide-react';
 import RealMap from '../components/Map/RealMap';
-import RouteTopSearchBar from '../components/RouteSearch/RouteTopSearchBar';
+import FloatingRouteControls from '../components/RouteSearch/FloatingRouteControls';
 import RouteResultsPanel from '../components/RouteResults/RouteResultsPanel';
-import BottomComparisonStrip from '../components/Dashboard/BottomComparisonStrip';
 import RouteCompareModal from '../components/RouteResults/RouteCompareModal';
 import MathDocModal from '../components/common/MathDocModal';
 import TrafficScenarioModal from '../components/Traffic/TrafficScenarioModal';
 import { getCurrentClockTime } from '../utils/timeUtils';
+import { PanelRightOpen } from 'lucide-react';
 
 interface RouteOptimizationPageProps {
   trafficModel: TrafficService;
@@ -28,6 +27,7 @@ interface RouteOptimizationPageProps {
   isRoutePlannerOpen?: boolean;
   setIsRoutePlannerOpen?: (open: boolean) => void;
   onOpenMathDoc?: () => void;
+  onRoutesComputed?: (routes: RouteResult[]) => void;
 }
 
 export default function RouteOptimizationPage({
@@ -36,7 +36,8 @@ export default function RouteOptimizationPage({
   onTrafficModelChange,
   isRoutePlannerOpen = true,
   setIsRoutePlannerOpen,
-  onOpenMathDoc
+  onOpenMathDoc,
+  onRoutesComputed
 }: RouteOptimizationPageProps) {
   const [sourceQuery, setSourceQuery] = useState('Gachibowli, Hyderabad');
   const [destQuery, setDestQuery] = useState('Secunderabad, Hyderabad');
@@ -56,6 +57,9 @@ export default function RouteOptimizationPage({
 
   // Toggle state for Recommended Route Panel (Collapsible to expand map)
   const [isRecommendedRouteOpen, setIsRecommendedRouteOpen] = useState<boolean>(isRoutePlannerOpen);
+  const [isMobileSheetExpanded, setIsMobileSheetExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
 
   useEffect(() => {
     setIsRecommendedRouteOpen(isRoutePlannerOpen);
@@ -99,15 +103,30 @@ export default function RouteOptimizationPage({
   // Request counter to avoid stale responses
   const requestIdRef = useRef<number>(0);
 
-  const handleRunOptimization = useCallback(async (customSource?: GeographicLocation) => {
+  // Cleanup simulated drive interval on unmount
+  useEffect(() => {
+    return () => {
+      if (simDriveIntervalRef.current) {
+        clearInterval(simDriveIntervalRef.current);
+        simDriveIntervalRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleRunOptimization = useCallback(async (
+    customSource?: GeographicLocation,
+    customDest?: GeographicLocation,
+    customSourceQuery?: string,
+    customDestQuery?: string
+  ) => {
     setErrorMsg(null);
 
     const currentReqId = ++requestIdRef.current;
     setIsOptimizing(true);
 
     try {
-      const trimmedSource = sourceQuery.trim();
-      const trimmedDest = destQuery.trim();
+      const trimmedSource = (customSourceQuery ?? sourceQuery).trim();
+      const trimmedDest = (customDestQuery ?? destQuery).trim();
 
       if (!trimmedSource || !trimmedDest) {
         setErrorMsg('Please enter both origin and destination locations.');
@@ -115,7 +134,10 @@ export default function RouteOptimizationPage({
         return;
       }
 
-      // 1. Resolve Origin (GPS coordinates vs Place Name)
+      // Sync selected departure clock time into traffic simulation model
+      trafficModel.setTimeFromClockString(departureTime);
+
+      // 1. Resolve Origin
       let startResult: GeographicLocation;
       if (customSource) {
         startResult = customSource;
@@ -141,9 +163,13 @@ export default function RouteOptimizationPage({
         setSourceLoc(startResult);
       }
 
-      // 2. Resolve Destination (Check matching destLoc vs Geocoding)
+      // 2. Resolve Destination
       let endResult: GeographicLocation;
-      if (
+      if (customDest) {
+        endResult = customDest;
+        setDestLoc(customDest);
+        setDestQuery(customDest.shortName);
+      } else if (
         destLoc &&
         (destLoc.shortName.toLowerCase() === trimmedDest.toLowerCase() ||
           destLoc.name.toLowerCase() === trimmedDest.toLowerCase())
@@ -170,7 +196,6 @@ export default function RouteOptimizationPage({
         return;
       }
 
-      // Calculate authoritative road routes using Stadia Valhalla / OSRM and QGA
       const {
         recommendedRoute: qgaResult,
         alternativeRoutes: allRoutes,
@@ -188,17 +213,17 @@ export default function RouteOptimizationPage({
 
       setRecommendedRoute(qgaResult);
       setAlternativeRoutes(allRoutes);
+      if (onRoutesComputed) onRoutesComputed(allRoutes);
       setIsSingleRouteLimited(singleLimited);
       setActiveSelectedRouteKey('QGA');
       setActiveManeuverIndex(0);
       setIsOffRoute(false);
 
-      // Celebration confetti for optimal Pareto route
       confetti({
         particleCount: 25,
         spread: 45,
         origin: { y: 0.8 },
-        colors: ['#06b6d4', '#a855f7', '#38bdf8']
+        colors: ['#00D9FF', '#9270FF', '#38BDF8']
       });
     } catch (err: any) {
       if (currentReqId === requestIdRef.current) {
@@ -210,12 +235,12 @@ export default function RouteOptimizationPage({
         setIsOptimizing(false);
       }
     }
-  }, [sourceQuery, destQuery, destLoc, trafficModel, weights, vehicleMode, departureTime]);
+  }, [sourceQuery, destQuery, sourceLoc, destLoc, trafficModel, weights, vehicleMode, departureTime, onRoutesComputed]);
 
-  // Initial and reactive optimization on traffic, weight, or vehicle mode changes
+  // Initial and reactive optimization on traffic, weight, vehicle mode, or departure time changes
   useEffect(() => {
     handleRunOptimization();
-  }, [trafficVersion, weights, vehicleMode]);
+  }, [trafficVersion, weights, vehicleMode, departureTime]);
 
   // Active Route Reference
   const activeRoute = alternativeRoutes.find(r => r.algorithm === activeSelectedRouteKey) || recommendedRoute;
@@ -288,72 +313,50 @@ export default function RouteOptimizationPage({
       setSourceQuery(clickedLoc.shortName);
       setMapSelectMode(null);
       if (destLoc) {
-        handleRunOptimization(clickedLoc);
+        handleRunOptimization(clickedLoc, destLoc, clickedLoc.shortName, destQuery);
       }
     } else if (mapSelectMode === 'destination') {
       setDestLoc(clickedLoc);
       setDestQuery(clickedLoc.shortName);
       setMapSelectMode(null);
       if (sourceLoc) {
-        calculateAuthoritativeRoadRoutes(sourceLoc, clickedLoc, trafficModel, weights, vehicleMode, departureTime)
-          .then(({ recommendedRoute: qga, alternativeRoutes: alts, isSingleRouteLimited: sLim }) => {
-            setRecommendedRoute(qga);
-            setAlternativeRoutes(alts);
-            setIsSingleRouteLimited(sLim);
-            setActiveSelectedRouteKey('QGA');
-          })
-          .catch(err => {
-            console.error('Routing failed for map coordinates:', err);
-            setErrorMsg('Unable to route between clicked coordinates.');
-          });
+        handleRunOptimization(sourceLoc, clickedLoc, sourceQuery, clickedLoc.shortName);
       }
     }
-  }, [mapSelectMode, sourceLoc, destLoc, trafficModel, weights, vehicleMode, departureTime, handleRunOptimization]);
+  }, [mapSelectMode, sourceLoc, destLoc, sourceQuery, destQuery, handleRunOptimization]);
 
-  // Handle Swap Origin and Destination
+  // Handle Swap Origin and Destination safely using explicit overrides
   const handleSwapLocations = () => {
-    const tempQ = sourceQuery;
-    setSourceQuery(destQuery);
-    setDestQuery(tempQ);
+    const nextSourceQuery = destQuery;
+    const nextDestQuery = sourceQuery;
+    const nextSourceLoc = destLoc;
+    const nextDestLoc = sourceLoc;
 
-    const tempLoc = sourceLoc;
-    setSourceLoc(destLoc);
-    setDestLoc(tempLoc);
+    setSourceQuery(nextSourceQuery);
+    setDestQuery(nextDestQuery);
+    setSourceLoc(nextSourceLoc);
+    setDestLoc(nextDestLoc);
 
-    if (destLoc) {
-      handleRunOptimization(destLoc);
-    }
+    handleRunOptimization(
+      nextSourceLoc || undefined,
+      nextDestLoc || undefined,
+      nextSourceQuery,
+      nextDestQuery
+    );
   };
 
-  // Handle Quick Route Demonstration Choice
-  const handleSelectQuickRoute = (src: string, dest: string) => {
-    setSourceQuery(src);
-    setDestQuery(dest);
-    const sFound = INDIA_LOCATIONS.find(l => l.shortName.toLowerCase() === src.toLowerCase() || l.name.toLowerCase().includes(src.toLowerCase())) || null;
-    const dFound = INDIA_LOCATIONS.find(l => l.shortName.toLowerCase() === dest.toLowerCase() || l.name.toLowerCase().includes(dest.toLowerCase())) || null;
-    setSourceLoc(sFound);
-    setDestLoc(dFound);
-    setTimeout(() => {
-      handleRunOptimization();
-    }, 50);
-  };
-
-  // Handle direct suggestion clicks from top search bar
+  // Handle direct suggestion clicks from floating controls
   const handleSelectSourceFromSearch = useCallback((loc: GeographicLocation) => {
     setSourceLoc(loc);
     setSourceQuery(loc.shortName);
-    setTimeout(() => {
-      handleRunOptimization(loc);
-    }, 50);
-  }, [handleRunOptimization]);
+    handleRunOptimization(loc, destLoc || undefined, loc.shortName, destQuery);
+  }, [destLoc, destQuery, handleRunOptimization]);
 
   const handleSelectDestFromSearch = useCallback((loc: GeographicLocation) => {
     setDestLoc(loc);
     setDestQuery(loc.shortName);
-    setTimeout(() => {
-      handleRunOptimization();
-    }, 50);
-  }, [handleRunOptimization]);
+    handleRunOptimization(sourceLoc || undefined, loc, sourceQuery, loc.shortName);
+  }, [sourceLoc, sourceQuery, handleRunOptimization]);
 
   // Start Navigation Mode
   const handleStartNavigation = () => {
@@ -487,134 +490,118 @@ export default function RouteOptimizationPage({
   };
 
   return (
-    <div className="dashboard-container">
-      {/* 1. PERMANENT TOP SEARCH & NAVIGATION HEADER */}
-      <RouteTopSearchBar
-        sourceQuery={sourceQuery}
-        setSourceQuery={setSourceQuery}
-        destQuery={destQuery}
-        setDestQuery={setDestQuery}
-        onSelectSource={handleSelectSourceFromSearch}
-        onSelectDest={handleSelectDestFromSearch}
-        onSwapLocations={handleSwapLocations}
-        onRunOptimization={() => handleRunOptimization()}
-        isOptimizing={isOptimizing}
-        vehicleMode={vehicleMode}
-        setVehicleMode={setVehicleMode}
-        departureTime={departureTime}
-        setDepartureTime={setDepartureTime}
-        onUseCurrentLocation={handleUseCurrentLocationAsOrigin}
-        mapSelectMode={mapSelectMode}
-        setMapSelectMode={setMapSelectMode}
-        isRecommendedRouteOpen={isRecommendedRouteOpen}
-        onToggleRecommendedRoute={() => {
-          setIsRecommendedRouteOpen(prev => {
-            const next = !prev;
-            if (setIsRoutePlannerOpen) setIsRoutePlannerOpen(next);
-            return next;
-          });
-        }}
-        etaMins={activeRoute?.travelTimeMins}
-        onStartNavigation={handleStartNavigation}
-        isNavigating={isNavigating}
-      />
+    <div className="workspace-shell">
+      <div className="workspace-map-stage">
+        {!isNavigating && (
+          <FloatingRouteControls
+            sourceQuery={sourceQuery}
+            setSourceQuery={setSourceQuery}
+            destQuery={destQuery}
+            setDestQuery={setDestQuery}
+            onSelectSource={handleSelectSourceFromSearch}
+            onSelectDest={handleSelectDestFromSearch}
+            onSwapLocations={handleSwapLocations}
+            onRunOptimization={() => handleRunOptimization()}
+            isOptimizing={isOptimizing}
+            errorMsg={errorMsg}
+            vehicleMode={vehicleMode}
+            setVehicleMode={setVehicleMode}
+            departureTime={departureTime}
+            setDepartureTime={setDepartureTime}
+            weights={weights}
+            setWeights={setWeights}
+            onUseCurrentLocation={handleUseCurrentLocationAsOrigin}
+            mapSelectMode={mapSelectMode}
+            setMapSelectMode={setMapSelectMode}
+            onOpenTrafficScenario={() => setIsScenarioModalOpen(true)}
+          />
+        )}
 
-      {/* MAIN DASHBOARD LAYOUT: Center (Map + Bottom Strip) and Right (Collapsible Recommendation Panel) */}
-      <main className={`dashboard-main-area ${!isRecommendedRouteOpen ? 'expanded-full-map' : ''}`}>
-        {/* CENTER COLUMN: Central Interactive Map + Bottom Comparison Strip */}
-        <div className="center-map-column">
-          {/* MAP CANVAS CONTAINER */}
-          <div className="map-canvas-wrapper">
-            {/* Single corridor info badge */}
-            {isSingleRouteLimited && !isNavigating && (
-              <div className="single-corridor-badge">
-                <span>ℹ️</span>
-                <span>Single direct road corridor available for these coordinates.</span>
-              </div>
-            )}
+        {!isRecommendedRouteOpen && !isNavigating && (
+          <button
+            type="button"
+            className="right-panel-reopen-btn"
+            onClick={() => {
+              setIsRecommendedRouteOpen(true);
+              if (setIsRoutePlannerOpen) setIsRoutePlannerOpen(true);
+            }}
+          >
+            <PanelRightOpen size={14} color="#00D9FF" />
+            <span>Route Summary{activeRoute ? ` · ${activeRoute.travelTimeMins}m` : ''}</span>
+          </button>
+        )}
 
-            {/* Coordinate picking banner */}
-            {mapSelectMode && (
-              <div className="map-picker-banner">
-                <span>📍</span>
-                <span>Click anywhere on the map to set {mapSelectMode === 'origin' ? 'Origin' : 'Destination'}</span>
-              </div>
-            )}
-
-            {/* Real Interactive Leaflet Map */}
-            <RealMap
-              sourceLoc={sourceLoc}
-              destLoc={destLoc}
-              recommendedRoute={recommendedRoute}
-              alternativeRoutes={alternativeRoutes}
-              activeSelectedRouteKey={activeSelectedRouteKey}
-              setActiveSelectedRouteKey={setActiveSelectedRouteKey}
-              trafficModel={trafficModel}
-              onToggleIncident={handleToggleIncident}
-              gpsPosition={currentEffectiveGps}
-              gpsStatus={gpsTracker.status}
-              gpsErrorMsg={gpsTracker.errorMsg}
-              isGpsTracking={gpsTracker.isTracking || isNavigating}
-              onToggleGpsTracking={gpsTracker.toggleTracking}
-              isNavigating={isNavigating}
-              activeManeuver={activeManeuver}
-              maneuverIndex={activeManeuverIndex}
-              totalManeuvers={maneuvers.length}
-              distanceToManeuverMeters={distanceToManeuverMeters}
-              remainingDistanceKm={remainingDistanceKm}
-              remainingTimeMins={remainingTimeMins}
-              isOffRoute={isOffRoute}
-              offRouteDistanceMeters={offRouteDistanceMeters}
-              onExitNavigation={handleExitNavigation}
-              onRecalculateRoute={handleRecalculateRoute}
-              onNextManeuver={() => setActiveManeuverIndex(idx => Math.min(maneuvers.length - 1, idx + 1))}
-              onPrevManeuver={() => setActiveManeuverIndex(idx => Math.max(0, idx - 1))}
-              vehicleMode={vehicleMode}
-              onMapClick={handleMapClick}
-              mapSelectMode={mapSelectMode}
-            />
+        {isSingleRouteLimited && !isNavigating && (
+          <div className="single-corridor-badge" style={{ top: 'auto', bottom: '3.2rem', left: '0.85rem', transform: 'none' }}>
+            <span>Single direct road corridor available for these coordinates.</span>
           </div>
+        )}
 
-          {/* BOTTOM ROUTE COMPARISON STRIP (Directly below central map) */}
-          <BottomComparisonStrip
+        {mapSelectMode && (
+          <div className="map-picker-banner">
+            <span>Click anywhere on the map to set {mapSelectMode === 'origin' ? 'Origin' : 'Destination'}</span>
+          </div>
+        )}
+
+        <RealMap
+          sourceLoc={sourceLoc}
+          destLoc={destLoc}
+          recommendedRoute={recommendedRoute}
+          alternativeRoutes={alternativeRoutes}
+          activeSelectedRouteKey={activeSelectedRouteKey}
+          setActiveSelectedRouteKey={setActiveSelectedRouteKey}
+          trafficModel={trafficModel}
+          onToggleIncident={handleToggleIncident}
+          gpsPosition={currentEffectiveGps}
+          gpsStatus={gpsTracker.status}
+          gpsErrorMsg={gpsTracker.errorMsg}
+          isGpsTracking={gpsTracker.isTracking || isNavigating}
+          onToggleGpsTracking={gpsTracker.toggleTracking}
+          isNavigating={isNavigating}
+          activeManeuver={activeManeuver}
+          maneuverIndex={activeManeuverIndex}
+          totalManeuvers={maneuvers.length}
+          distanceToManeuverMeters={distanceToManeuverMeters}
+          remainingDistanceKm={remainingDistanceKm}
+          remainingTimeMins={remainingTimeMins}
+          isOffRoute={isOffRoute}
+          offRouteDistanceMeters={offRouteDistanceMeters}
+          onExitNavigation={handleExitNavigation}
+          onRecalculateRoute={handleRecalculateRoute}
+          onNextManeuver={() => setActiveManeuverIndex(idx => Math.min(maneuvers.length - 1, idx + 1))}
+          onPrevManeuver={() => setActiveManeuverIndex(idx => Math.max(0, idx - 1))}
+          vehicleMode={vehicleMode}
+          onMapClick={handleMapClick}
+          mapSelectMode={mapSelectMode}
+        />
+      </div>
+
+      {isRecommendedRouteOpen && (
+        <aside
+          className={`right-route-panel ${!isMobileSheetExpanded ? 'mobile-sheet-collapsed' : ''}`}
+          aria-label="Recommended Route Summary"
+        >
+          <RouteResultsPanel
             recommendedRoute={recommendedRoute}
             alternativeRoutes={alternativeRoutes}
             activeSelectedRouteKey={activeSelectedRouteKey}
             setActiveSelectedRouteKey={setActiveSelectedRouteKey}
-            trafficModel={trafficModel}
             onOpenCompareModal={() => setIsCompareModalOpen(true)}
-            onOpenMathDoc={() => {
-              if (onOpenMathDoc) onOpenMathDoc();
-              else setIsMathDocOpenLocal(true);
+            isOptimizing={isOptimizing}
+            onStartNavigation={handleStartNavigation}
+            isNavigating={isNavigating}
+            vehicleMode={vehicleMode}
+            departureTime={departureTime}
+            isMobileExpanded={isMobileSheetExpanded}
+            onToggleMobileExpand={() => setIsMobileSheetExpanded(prev => !prev)}
+            onClose={() => {
+              setIsRecommendedRouteOpen(false);
+              if (setIsRoutePlannerOpen) setIsRoutePlannerOpen(false);
             }}
-            onOpenScenarioModal={() => setIsScenarioModalOpen(true)}
           />
-        </div>
+        </aside>
+      )}
 
-        {/* RIGHT COLUMN: Collapsible Recommendation Panel & Alternative Routes */}
-        {isRecommendedRouteOpen && (
-          <aside className="right-recommendation-column">
-            <RouteResultsPanel
-              recommendedRoute={recommendedRoute}
-              alternativeRoutes={alternativeRoutes}
-              activeSelectedRouteKey={activeSelectedRouteKey}
-              setActiveSelectedRouteKey={setActiveSelectedRouteKey}
-              onOpenCompareModal={() => setIsCompareModalOpen(true)}
-              isOptimizing={isOptimizing}
-              onStartNavigation={handleStartNavigation}
-              isNavigating={isNavigating}
-              vehicleMode={vehicleMode}
-              departureTime={departureTime}
-              onClose={() => {
-                setIsRecommendedRouteOpen(false);
-                if (setIsRoutePlannerOpen) setIsRoutePlannerOpen(false);
-              }}
-            />
-          </aside>
-        )}
-      </main>
-
-      {/* Compare Modal */}
       <RouteCompareModal
         isOpen={isCompareModalOpen}
         onClose={() => setIsCompareModalOpen(false)}
@@ -623,13 +610,11 @@ export default function RouteOptimizationPage({
         destLoc={destLoc}
       />
 
-      {/* Mathematical Formulations Modal */}
       <MathDocModal
         isOpen={isMathDocOpenLocal}
         onClose={() => setIsMathDocOpenLocal(false)}
       />
 
-      {/* Traffic Scenario Calibration Modal */}
       <TrafficScenarioModal
         isOpen={isScenarioModalOpen}
         onClose={() => setIsScenarioModalOpen(false)}

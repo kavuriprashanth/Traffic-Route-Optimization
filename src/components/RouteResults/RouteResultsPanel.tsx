@@ -1,8 +1,6 @@
-import React from 'react';
-import { 
-  Star, Compass, Leaf, Fuel, 
-  BarChart3, Navigation, ArrowRight, 
-  ChevronRight, CheckCircle2, AlertTriangle, Clock, X
+import React, { useState } from 'react';
+import {
+  Star, Compass, Navigation, ChevronRight, ChevronDown, ChevronUp, X
 } from 'lucide-react';
 import { RouteResult, VehicleMode } from '../../models/route';
 import { VEHICLE_CONFIGS } from '../../services/routing';
@@ -20,6 +18,8 @@ interface RouteResultsPanelProps {
   vehicleMode?: VehicleMode;
   departureTime?: string;
   onClose?: () => void;
+  isMobileExpanded?: boolean;
+  onToggleMobileExpand?: () => void;
 }
 
 export default function RouteResultsPanel({
@@ -33,19 +33,21 @@ export default function RouteResultsPanel({
   isNavigating = false,
   vehicleMode = 'car',
   departureTime,
-  onClose
+  onClose,
+  isMobileExpanded = true,
+  onToggleMobileExpand
 }: RouteResultsPanelProps) {
+  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
+
   if (isOptimizing) {
     return (
-      <div className="sidebar-col">
-        <div className="glass-panel control-card" style={{ padding: '2rem', textAlign: 'center' }}>
-          <Star size={36} className="quantum-pulse" color="#06b6d4" style={{ margin: '0 auto 1rem' }} />
-          <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#f8fafc' }}>
-            Quantum Evolutionary Routing...
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.4rem', lineHeight: 1.4 }}>
-            Evaluating optimal route paths for {VEHICLE_CONFIGS[vehicleMode].name} across Indian road network corridors.
-          </div>
+      <div className="route-panel-inner" style={{ alignItems: 'center', textAlign: 'center', padding: '2.5rem 1.25rem' }}>
+        <Star size={32} className="quantum-pulse" color="#00D9FF" />
+        <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#F1F5F9' }}>
+          Optimizing Pareto Routes...
+        </div>
+        <div style={{ fontSize: '0.76rem', color: '#94A3B8', lineHeight: 1.45 }}>
+          Evaluating multi-objective corridors for {VEHICLE_CONFIGS[vehicleMode].name}.
         </div>
       </div>
     );
@@ -53,353 +55,275 @@ export default function RouteResultsPanel({
 
   if (!recommendedRoute) {
     return (
-      <div className="sidebar-col">
-        <div className="glass-panel control-card" style={{ padding: '2rem', textAlign: 'center' }}>
-          <Compass size={32} color="#64748b" style={{ margin: '0 auto 1rem' }} />
-          <div style={{ fontWeight: 600, color: '#94a3b8' }}>No Route Selected</div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.4rem' }}>
-            Choose your origin and destination above, then click <strong>Find Routes</strong>.
-          </div>
+      <div className="route-panel-inner" style={{ alignItems: 'center', textAlign: 'center', padding: '2.5rem 1.25rem' }}>
+        <Compass size={30} color="#64748B" />
+        <div style={{ fontWeight: 600, fontSize: '0.92rem', color: '#CBD5E1' }}>No Route Selected</div>
+        <div style={{ fontSize: '0.76rem', color: '#64748B', lineHeight: 1.45 }}>
+          Choose origin and destination in the top-left planner, then click <strong>Find Routes</strong>.
         </div>
       </div>
     );
   }
 
-  const activeRoute = alternativeRoutes.find(r => r.algorithm === activeSelectedRouteKey) || recommendedRoute;
+  const activeRoute =
+    alternativeRoutes.find((r) => r.algorithm === activeSelectedRouteKey) || recommendedRoute;
   const vehicleConfig = VEHICLE_CONFIGS[activeRoute.vehicleMode || vehicleMode];
-
-  // Dynamic real-time synchronized timing
   const displayDeparture = activeRoute.departureTime || departureTime || getCurrentClockTime();
-  const displayArrival = activeRoute.arrivalTime || computeArrivalClockTime(displayDeparture, activeRoute.travelTimeMins);
+  const displayArrival =
+    activeRoute.arrivalTime || computeArrivalClockTime(displayDeparture, activeRoute.travelTimeMins);
 
-  // Map 4 discrete alternative choices
-  const displayAlternatives: {
-    num: number;
-    key: string;
-    title: string;
-    timeMins: number;
-    distKm: number;
-    isRecommended?: boolean;
-  }[] = [];
+  const fastest = alternativeRoutes.find((r) => r.algorithm === 'FASTEST') || alternativeRoutes[0] || recommendedRoute;
+  const shortest = alternativeRoutes.find((r) => r.algorithm === 'SHORTEST') || alternativeRoutes[1] || recommendedRoute;
+  const lessCong = alternativeRoutes.find((r) => r.algorithm === 'LESS_CONGESTION') || alternativeRoutes[2] || recommendedRoute;
+  const lowerEm = alternativeRoutes.find((r) => r.algorithm === 'LOWER_EMISSIONS') || alternativeRoutes[3] || recommendedRoute;
 
-  const fastest = alternativeRoutes.find(r => r.algorithm === 'FASTEST') || alternativeRoutes[0] || recommendedRoute;
-  const shortest = alternativeRoutes.find(r => r.algorithm === 'SHORTEST') || alternativeRoutes[1] || recommendedRoute;
-  const lessCong = alternativeRoutes.find(r => r.algorithm === 'LESS_CONGESTION') || alternativeRoutes[2] || recommendedRoute;
-  const lowerEm = alternativeRoutes.find(r => r.algorithm === 'LOWER_EMISSIONS') || alternativeRoutes[3] || recommendedRoute;
-
-  displayAlternatives.push(
-    { num: 1, key: fastest.algorithm, title: 'Fastest (Recommended)', timeMins: fastest.travelTimeMins, distKm: fastest.distanceKm, isRecommended: true },
-    { num: 2, key: shortest.algorithm, title: 'Shortest', timeMins: shortest.travelTimeMins, distKm: shortest.distanceKm },
-    { num: 3, key: lessCong.algorithm, title: 'Less Congestion', timeMins: lessCong.travelTimeMins, distKm: lessCong.distanceKm },
-    { num: 4, key: lowerEm.algorithm, title: 'Lower Emissions', timeMins: lowerEm.travelTimeMins, distKm: lowerEm.distanceKm }
-  );
+  const displayAlternatives = [
+    { num: 1, key: fastest.algorithm, title: 'Fastest (Recommended)', route: fastest },
+    { num: 2, key: shortest.algorithm, title: 'Shortest', route: shortest },
+    { num: 3, key: lessCong.algorithm, title: 'Less Congestion', route: lessCong },
+    { num: 4, key: lowerEm.algorithm, title: 'Lower Emissions', route: lowerEm }
+  ];
 
   return (
-    <div className="sidebar-col">
-      {/* 1. Recommended Route Primary Card */}
-      <div className="glass-panel control-card" style={{ padding: '0.85rem 1rem', marginBottom: '0.65rem' }}>
-        {/* Header with Title and Optional Close/Collapse Button */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{
-              width: '24px',
-              height: '24px',
-              borderRadius: '50%',
-              background: 'rgba(6, 182, 212, 0.2)',
-              border: '1.5px solid #06b6d4',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 8px rgba(6, 182, 212, 0.4)'
-            }}>
-              <Star size={13} color="#22d3ee" fill="#22d3ee" />
+    <div>
+      <div
+        className="mobile-sheet-handle-bar"
+        onClick={() => onToggleMobileExpand && onToggleMobileExpand()}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && onToggleMobileExpand) onToggleMobileExpand();
+        }}
+        aria-label="Toggle Mobile Route Summary"
+      >
+        <div className="mobile-sheet-grabber" />
+        <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem' }}>
+          <span style={{ fontWeight: 700, color: '#00D9FF' }}>
+            {activeRoute.travelTimeMins} min · {activeRoute.distanceKm} km
+          </span>
+          <span style={{ color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span>{isMobileExpanded ? 'Collapse' : 'Expand'}</span>
+            {isMobileExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </span>
+        </div>
+      </div>
+
+      <div className="route-panel-inner">
+        <div className="route-panel-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+            <span className="algo-badge-cyan">
+              <Star size={12} fill="#00D9FF" />
+              <span>{activeRoute.algorithmName || 'Quantum-Inspired GA'}</span>
             </span>
-            <span style={{ fontSize: '0.92rem', fontWeight: 700, color: '#38bdf8' }}>Recommended Route</span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{
-              fontSize: '0.65rem',
-              fontWeight: 600,
-              color: '#22d3ee',
-              padding: '2px 7px',
-              borderRadius: '4px',
-              background: 'rgba(6, 182, 212, 0.12)',
-              border: '1px solid rgba(6, 182, 212, 0.35)'
-            }}>
-              Quantum-Inspired
-            </span>
-
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="panel-collapse-x-btn"
-                title="Hide Panel (View Full Map)"
-                aria-label="Hide Panel"
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="floating-controls-collapse-btn"
+              title="Collapse Panel (Full Map)"
+              aria-label="Collapse Recommended Route Panel"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
-        {/* 4 Big Numbers in a Row: ETA | Distance | Fuel (est.) | CO2 (est.) */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: '6px',
-          marginBottom: '0.75rem',
-          textAlign: 'center'
-        }}>
-          {/* ETA */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.6)',
-            padding: '0.5rem 0.2rem',
-            borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.06)'
-          }}>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#f8fafc', fontFamily: 'var(--font-heading)' }}>
+        <div className="kpi-quad-grid">
+          <div className="kpi-tile">
+            <div className="kpi-tile-label">ETA</div>
+            <div className="kpi-tile-val">
               {activeRoute.travelTimeMins}
-              <span style={{ fontSize: '0.7rem', color: '#94a3b8', marginLeft: '2px', fontWeight: 500 }}>min</span>
+              <span className="kpi-tile-unit">min</span>
             </div>
-            <div style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600 }}>ETA</div>
           </div>
 
-          {/* Distance */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.6)',
-            padding: '0.5rem 0.2rem',
-            borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.06)'
-          }}>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#f8fafc', fontFamily: 'var(--font-heading)' }}>
+          <div className="kpi-tile">
+            <div className="kpi-tile-label">Distance</div>
+            <div className="kpi-tile-val">
               {activeRoute.distanceKm}
-              <span style={{ fontSize: '0.7rem', color: '#94a3b8', marginLeft: '2px', fontWeight: 500 }}>km</span>
+              <span className="kpi-tile-unit">km</span>
             </div>
-            <div style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600 }}>Distance</div>
           </div>
 
-          {/* Fuel */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.6)',
-            padding: '0.5rem 0.2rem',
-            borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.06)'
-          }}>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#f8fafc', fontFamily: 'var(--font-heading)' }}>
+          <div className="kpi-tile">
+            <div className="kpi-tile-label">Fuel (est.)</div>
+            <div className="kpi-tile-val">
               {activeRoute.fuelLitres}
-              <span style={{ fontSize: '0.7rem', color: '#94a3b8', marginLeft: '2px', fontWeight: 500 }}>L</span>
+              <span className="kpi-tile-unit">L</span>
             </div>
-            <div style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600 }}>Fuel (est.)</div>
           </div>
 
-          {/* CO2 */}
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.6)',
-            padding: '0.5rem 0.2rem',
-            borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.06)'
-          }}>
-            <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#f8fafc', fontFamily: 'var(--font-heading)' }}>
+          <div className="kpi-tile">
+            <div className="kpi-tile-label">CO₂ (est.)</div>
+            <div className="kpi-tile-val">
               {activeRoute.co2Kg}
-              <span style={{ fontSize: '0.7rem', color: '#94a3b8', marginLeft: '2px', fontWeight: 500 }}>kg</span>
+              <span className="kpi-tile-unit">kg</span>
             </div>
-            <div style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600 }}>CO₂ (est.)</div>
           </div>
         </div>
 
-        {/* Traffic Conditions Row */}
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          background: 'rgba(15, 23, 42, 0.6)',
-          borderRadius: '6px',
-          padding: '0.4rem 0.65rem',
-          border: '1px solid rgba(255, 255, 255, 0.06)',
-          fontSize: '0.75rem',
-          marginBottom: '0.75rem'
-        }}>
-          <span style={{ color: '#94a3b8' }}>Traffic Conditions</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              color: activeRoute.trafficBadgeColor || '#ef4444',
-              fontWeight: 700
-            }}>
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: activeRoute.trafficBadgeColor || '#ef4444' }} />
-              {activeRoute.trafficLabel || 'Severe Congestion'}
-            </span>
-            <span className="simulated-badge" style={{ fontSize: '0.62rem', padding: '1px 5px' }}>(Simulated)</span>
-          </div>
-        </div>
-
-        {/* Route Details Breakdown */}
-        <div style={{
-          background: 'rgba(15, 23, 42, 0.4)',
-          borderRadius: '6px',
-          padding: '0.5rem 0.65rem',
-          border: '1px solid rgba(255, 255, 255, 0.06)',
-          fontSize: '0.75rem',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '5px',
-          marginBottom: '0.85rem'
-        }}>
-          <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, marginBottom: '2px' }}>
-            Route Details
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
-            <span>Optimized Score</span>
-            <strong className="mono" style={{ color: '#22d3ee' }}>
-              {(activeRoute.optimizationScore || 0.74).toFixed(2)} / 1.00
-            </strong>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
-            <span>Est. Arrival Time</span>
-            <strong className="mono" style={{ color: '#f8fafc' }}>
-              {displayArrival}
-            </strong>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
-            <span>Departure Time</span>
-            <strong className="mono" style={{ color: '#94a3b8' }}>
-              {displayDeparture}
-            </strong>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#cbd5e1' }}>
-            <span>CO₂ Reduction (vs. worst)</span>
-            <strong className="mono" style={{ color: '#10b981' }}>
-              +{activeRoute.co2ReductionPercent || 17.2}%
-            </strong>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#94a3b8', fontSize: '0.68rem', marginTop: '2px', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '4px' }}>
-            <span>Routing Engine</span>
-            <span className="mono" style={{ color: '#38bdf8' }}>
-              {activeRoute.routingEngine === 'stadia' ? 'Stadia Maps Valhalla' : 'OpenStreetMap OSRM'}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <div className="route-meta-row">
+            <span style={{ color: '#94A3B8' }}>Traffic Conditions</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                color: activeRoute.trafficBadgeColor || '#FFB547',
+                fontWeight: 600
+              }}>
+                <span style={{
+                  width: '7px',
+                  height: '7px',
+                  borderRadius: '50%',
+                  background: activeRoute.trafficBadgeColor || '#FFB547'
+                }} />
+                {activeRoute.trafficLabel || 'Simulated Flow'}
+              </span>
+              <span className="simulated-badge" style={{ fontSize: '0.6rem', padding: '1px 5px' }}>SIMULATED</span>
             </span>
           </div>
+
+          <div className="route-meta-row">
+            <span style={{ color: '#94A3B8' }}>Optimization Score</span>
+            <strong className="mono" style={{ color: '#00D9FF' }}>
+              {activeRoute.optimizationScore !== undefined ? `${activeRoute.optimizationScore.toFixed(2)} / 1.00` : '—'}
+            </strong>
+          </div>
         </div>
 
-        {/* Big Start Navigation CTA */}
         {onStartNavigation && (
           <button
-            className="btn btn-primary"
+            type="button"
+            className={`start-nav-cta-btn ${isNavigating ? 'navigating' : ''}`}
             onClick={onStartNavigation}
-            style={{
-              width: '100%',
-              padding: '0.75rem',
-              background: isNavigating 
-                ? 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)' 
-                : 'linear-gradient(135deg, #06b6d4 0%, #0284c7 100%)',
-              border: 'none',
-              borderRadius: '8px',
-              color: '#ffffff',
-              fontWeight: 700,
-              fontSize: '0.9rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              boxShadow: isNavigating 
-                ? '0 4px 18px rgba(239, 68, 68, 0.35)' 
-                : '0 4px 18px rgba(6, 182, 212, 0.35)',
-              cursor: 'pointer'
-            }}
           >
-            <Navigation size={17} />
+            <Navigation size={15} style={{ transform: isNavigating ? 'none' : 'rotate(45deg)' }} />
             <span>{isNavigating ? 'Stop Navigation' : 'Start Navigation'}</span>
           </button>
         )}
-      </div>
 
-      {/* 2. Alternative Routes Section */}
-      <div className="glass-panel control-card" style={{ padding: '0.85rem 1rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
-          <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc' }}>
-            Alternative Routes
-          </span>
+        <div>
           <button
-            onClick={onOpenCompareModal}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#38bdf8',
-              fontSize: '0.72rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '2px',
-              padding: 0
-            }}
+            type="button"
+            className="advanced-toggle-btn"
+            onClick={() => setIsDetailsExpanded((prev) => !prev)}
+            aria-expanded={isDetailsExpanded}
           >
-            <span>View All</span>
-            <ChevronRight size={13} />
+            <span>{isDetailsExpanded ? 'Hide Route Details' : 'Detailed Route Information'}</span>
+            {isDetailsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
+
+          {isDetailsExpanded && (
+            <div className="route-details-box" style={{ marginTop: '0.45rem' }}>
+              <div className="route-detail-line">
+                <span style={{ color: '#94A3B8' }}>Departure Time</span>
+                <strong className="mono">{displayDeparture}</strong>
+              </div>
+              <div className="route-detail-line">
+                <span style={{ color: '#94A3B8' }}>Estimated Arrival</span>
+                <strong className="mono" style={{ color: '#00D9FF' }}>{displayArrival}</strong>
+              </div>
+              <div className="route-detail-line">
+                <span style={{ color: '#94A3B8' }}>CO₂ Reduction (vs. worst)</span>
+                <strong className="mono" style={{ color: '#18C98B' }}>
+                  +{activeRoute.co2ReductionPercent ?? 0}%
+                </strong>
+              </div>
+              <div className="route-detail-line">
+                <span style={{ color: '#94A3B8' }}>Routing Engine</span>
+                <span className="mono" style={{ color: '#9270FF' }}>
+                  {activeRoute.routingEngine === 'stadia' ? 'Stadia Maps Valhalla' : 'OpenStreetMap OSRM'}
+                </span>
+              </div>
+              <div className="route-detail-line">
+                <span style={{ color: '#94A3B8' }}>Vehicle Profile</span>
+                <span>{vehicleConfig.name}</span>
+              </div>
+              <div className="route-detail-line">
+                <span style={{ color: '#94A3B8' }}>Peak V/C Ratio</span>
+                <strong className="mono">{(activeRoute.maxVcRatio ?? 0).toFixed(2)}</strong>
+              </div>
+              <div className="route-detail-line">
+                <span style={{ color: '#94A3B8' }}>Turn Maneuvers</span>
+                <strong className="mono">{activeRoute.maneuvers?.length ?? 0} steps</strong>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* 4 Alternative Route Items */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          {displayAlternatives.map((alt) => {
-            const isSelected = activeSelectedRouteKey === alt.key || (alt.isRecommended && activeSelectedRouteKey === 'QGA');
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#CBD5E1' }}>
+              Alternative Routes
+            </span>
+            <button
+              type="button"
+              onClick={onOpenCompareModal}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#00D9FF',
+                fontSize: '0.73rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '2px'
+              }}
+            >
+              <span>Compare All</span>
+              <ChevronRight size={13} />
+            </button>
+          </div>
 
-            return (
-              <div
-                key={alt.key}
-                onClick={() => setActiveSelectedRouteKey(alt.key)}
-                style={{
-                  padding: '0.5rem 0.75rem',
-                  borderRadius: '6px',
-                  background: isSelected ? 'rgba(6, 182, 212, 0.15)' : 'rgba(15, 23, 42, 0.6)',
-                  border: `1px solid ${isSelected ? '#06b6d4' : 'rgba(255, 255, 255, 0.06)'}`,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{
-                    width: '18px',
-                    height: '18px',
-                    borderRadius: '50%',
-                    background: isSelected ? '#06b6d4' : 'rgba(100, 116, 139, 0.3)',
-                    color: isSelected ? '#ffffff' : '#94a3b8',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '0.65rem',
-                    fontWeight: 700
-                  }}>
-                    {alt.num}
-                  </span>
-                  <span style={{
-                    fontSize: '0.75rem',
-                    fontWeight: isSelected ? 700 : 500,
-                    color: isSelected ? '#f8fafc' : '#cbd5e1'
-                  }}>
-                    {alt.title}
-                  </span>
-                </div>
+          <div className="alt-routes-list">
+            {displayAlternatives.map((alt) => {
+              const isSelected =
+                activeSelectedRouteKey === alt.key ||
+                (alt.key === 'FASTEST' && activeSelectedRouteKey === 'QGA');
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.72rem' }}>
-                  <span style={{ color: '#38bdf8', fontWeight: 600 }}>{alt.timeMins} min</span>
-                  <span style={{ color: '#64748b' }}>{alt.distKm} km</span>
-                  <ChevronRight size={13} color="#64748b" />
-                </div>
-              </div>
-            );
-          })}
+              return (
+                <button
+                  key={alt.key}
+                  type="button"
+                  className={`alt-route-item ${isSelected ? 'selected' : ''}`}
+                  onClick={() => setActiveSelectedRouteKey(alt.key)}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span style={{
+                      width: '18px',
+                      height: '18px',
+                      borderRadius: '50%',
+                      background: isSelected ? '#00D9FF' : 'rgba(148, 163, 184, 0.2)',
+                      color: isSelected ? '#07111F' : '#CBD5E1',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.66rem',
+                      fontWeight: 700
+                    }}>
+                      {alt.num}
+                    </span>
+                    <span style={{ fontSize: '0.76rem', fontWeight: isSelected ? 600 : 500 }}>
+                      {alt.title}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.73rem' }}>
+                    <span className="mono" style={{ color: '#00D9FF', fontWeight: 600 }}>
+                      {alt.route.travelTimeMins}m
+                    </span>
+                    <span className="mono" style={{ color: '#94A3B8' }}>
+                      {alt.route.distanceKm}km
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

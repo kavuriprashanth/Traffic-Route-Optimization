@@ -330,7 +330,7 @@ async function fetchStadiaValhallaRoutes(
   const apiKey =
     (import.meta as any).env?.VITE_STADIA_API_KEY ||
     (import.meta as any).env?.STADIA_API_KEY ||
-    'f1416dfd-b87a-4857-81a6-5e4df966ff09';
+    '';
   const endpoint = apiKey ? `${STADIA_ROUTING_ENDPOINT}?api_key=${encodeURIComponent(apiKey)}` : STADIA_ROUTING_ENDPOINT;
 
   try {
@@ -721,7 +721,9 @@ function evaluateCandidateMetrics(
     baseVc = 0.80;
   }
 
-  let vcRatio = baseVc * periodInfo.factor * config.congestionFactor;
+  let vcRatio =
+    (baseVc * periodInfo.factor * trafficService.rushHourMultiplier * config.congestionFactor) /
+    Math.max(0.5, trafficService.weatherFactor);
   if (incidentDisruption) {
     vcRatio = Math.max(vcRatio * 1.5, 1.25);
   }
@@ -852,6 +854,7 @@ export function solveQGAParetoOnRoadCandidates(
   const numPaths = evaluatedCandidates.length;
   if (numPaths === 1) {
     const single = evaluatedCandidates[0];
+    const singleScore = Math.max(0.4, Math.min(0.98, Math.round((1.0 - 0.25 * Math.min(1.5, single.metrics.vcRatio)) * 100) / 100));
     return {
       algorithm: 'QGA',
       algorithmName: 'Quantum-Inspired GA (QGA)',
@@ -868,7 +871,8 @@ export function solveQGAParetoOnRoadCandidates(
       severeBottlenecks: single.metrics.isIncident ? 1 : 0,
       trafficLabel: single.metrics.trafficLabel,
       trafficBadgeColor: single.metrics.trafficBadgeColor,
-      optimizationCost: 1.0,
+      optimizationCost: Math.round(single.metrics.actualTravelTimeMins * 10) / 10,
+      optimizationScore: singleScore,
       qubitPhase: 0.79,
       weightsUsed: { timeWeight, congestionWeight, distanceWeight, fuelWeight, emissionsWeight },
       vehicleMode,
@@ -1490,8 +1494,8 @@ export async function calculateAuthoritativeRoadRoutes(
 
   // Calculate CO2 reduction vs worst candidate
   const maxCo2 = Math.max(...evaluatedCandidates.map(c => c.metrics.co2Kg));
-  const qgaCo2Red = maxCo2 > 0 ? Math.round(((maxCo2 - qgaRoute.co2Kg) / maxCo2) * 1000) / 10 : 17.2;
-  qgaRoute.co2ReductionPercent = qgaCo2Red > 0 ? qgaCo2Red : 17.2;
+  const qgaCo2Red = maxCo2 > 0 ? Math.round(((maxCo2 - qgaRoute.co2Kg) / maxCo2) * 1000) / 10 : 0;
+  qgaRoute.co2ReductionPercent = Math.max(0, qgaCo2Red);
 
   // The 4 distinct alternatives presented to the user
   const alternativeRoutes: RouteResult[] = [

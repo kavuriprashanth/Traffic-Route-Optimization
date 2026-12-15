@@ -12,12 +12,15 @@ interface RouteCompareModalProps {
 }
 
 export default function RouteCompareModal({ isOpen, onClose, routes = [], sourceLoc, destLoc }: RouteCompareModalProps) {
-  if (!isOpen) return null;
-
   const [activeTab, setActiveTab] = useState<'table' | 'pareto'>('table');
 
-  const dijkstraRoute = routes.find(r => r.algorithm === 'DIJKSTRA') || routes[routes.length - 1];
+  if (!isOpen) return null;
+
   const qgaRoute = routes.find(r => r.algorithm === 'QGA') || routes[0];
+  const routeMaxCo2 = routes.length > 0 ? Math.max(...routes.map(r => r.co2Kg)) : 0;
+  const co2SavingsPct = (qgaRoute && routeMaxCo2 > 0)
+    ? Math.max(0, Math.round(((routeMaxCo2 - qgaRoute.co2Kg) / routeMaxCo2) * 1000) / 10)
+    : 0;
 
   const exportCSV = () => {
     const headers = ['Algorithm', 'Type', 'Travel Time (min)', 'Distance (km)', 'Traffic Level', 'Fuel (L)', 'CO2 (kg)', 'Optimization Score'];
@@ -143,7 +146,7 @@ export default function RouteCompareModal({ isOpen, onClose, routes = [], source
                 Explainable Route Recommendation: Why Quantum Pareto Wins
               </div>
               <div style={{ color: '#cbd5e1', fontSize: '0.78rem' }}>
-                While shortest-distance algorithms route vehicles through congested urban bottlenecks, Quantum-Inspired Optimization balances <strong>transit latency</strong>, <strong>capacity</strong>, and <strong>emissions</strong> to achieve up to <strong>+17.2% CO₂ reduction</strong> with minimal travel time penalty.
+                While shortest-distance algorithms route vehicles through congested urban bottlenecks, Quantum-Inspired Optimization balances <strong>transit latency</strong>, <strong>capacity</strong>, and <strong>emissions</strong>{co2SavingsPct > 0 ? <> to achieve <strong>+{co2SavingsPct}% CO₂ reduction</strong> vs. the highest-emission alternative</> : ' across candidate road corridors'}.
               </div>
             </div>
           </div>
@@ -196,7 +199,7 @@ export default function RouteCompareModal({ isOpen, onClose, routes = [], source
                         <td className="mono">{r.fuelLitres} L</td>
                         <td className="mono">{r.co2Kg} kg</td>
                         <td className="mono" style={{ color: '#22d3ee', fontWeight: 700 }}>
-                          {(r.optimizationScore || (isQGA ? 0.74 : 0.65)).toFixed(2)} / 1.00
+                          {r.optimizationScore !== undefined ? `${r.optimizationScore.toFixed(2)} / 1.00` : '—'}
                         </td>
                       </tr>
                     );

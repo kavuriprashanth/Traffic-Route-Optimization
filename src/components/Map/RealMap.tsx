@@ -10,7 +10,7 @@ import { getSignalsAlongRoute, getTrafficColoredSegments } from '../../services/
 import { GpsPosition, GpsTrackingStatus } from '../../hooks/useGpsTracker';
 import NavigationHUD from '../Navigation/NavigationHUD';
 import { distanceToPolylineMeters } from '../../services/navigation';
-import { Crosshair, Locate, LocateFixed, AlertCircle, Layers, Compass } from 'lucide-react';
+import { Locate, Layers, Compass } from 'lucide-react';
 
 // Fix Leaflet default icon path issues in bundlers
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -401,6 +401,8 @@ export default function RealMap({
   }>({});
 
   const [mapStyle, setMapStyle] = useState<'dark' | 'osm'>('dark');
+  const [showRoadLayer, setShowRoadLayer] = useState<boolean>(true);
+  const [showTrafficLayer, setShowTrafficLayer] = useState<boolean>(true);
   const [selectedEdgeData, setSelectedEdgeData] = useState<EdgeTrafficMetrics | null>(null);
   const [selectedSignal, setSelectedSignal] = useState<(TrafficSignalInfo & { routeIndex?: number }) | null>(null);
   const [signalTick, setSignalTick] = useState(0);
@@ -542,7 +544,7 @@ export default function RealMap({
     }
   }, [mapStyle]);
 
-  // 3. Render Simulated Traffic Incidents ONLY if they occur directly on the route we are traveling
+  // 3. Render Road Network Layer & Simulated Traffic Incidents
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !layersRef.current.networkLayer || !layersRef.current.incidentsLayer) return;
@@ -550,21 +552,37 @@ export default function RealMap({
     layersRef.current.networkLayer.clearLayers();
     layersRef.current.incidentsLayer.clearLayers();
 
-    // Determine currently active route polyline
+    if (showRoadLayer) {
+      HYDERABAD_ROAD_EDGES.forEach((edge) => {
+        if (!edge.coordinates || edge.coordinates.length < 2) return;
+        const metrics = trafficModel.getEdgeMetrics(edge);
+        const edgeLine = L.polyline(edge.coordinates, {
+          color: showTrafficLayer ? metrics.color : '#334155',
+          weight: metrics.isIncident ? 4 : 2,
+          opacity: showTrafficLayer ? 0.32 : 0.25,
+          lineCap: 'round'
+        });
+        edgeLine.on('click', () => {
+          setSelectedEdgeData(metrics);
+          if (onSelectEdge) onSelectEdge(edge.id);
+        });
+        edgeLine.addTo(layersRef.current.networkLayer!);
+      });
+    }
+
+    if (!showTrafficLayer) return;
+
     const activeRoute = alternativeRoutes.find(r => r.algorithm === activeSelectedRouteKey) || recommendedRoute;
     const polyline = activeRoute?.polylineCoords || [];
 
-    // ONLY render active traffic incidents with distinct ⚠️ markers if they lie on the route we are traveling
     for (const [edgeId, inc] of trafficModel.incidents.entries()) {
       const edge = HYDERABAD_ROAD_EDGES.find(e => e.id === edgeId);
       if (edge && edge.coordinates && edge.coordinates.length > 0) {
         const midPoint = edge.coordinates[Math.floor(edge.coordinates.length / 2)];
         if (midPoint && isValidLatLng(midPoint)) {
-          // If a travel route exists, strictly filter to incidents occurring along the route
           if (polyline.length >= 2) {
             const { minDistanceMeters } = distanceToPolylineMeters(midPoint[0], midPoint[1], polyline);
             if (minDistanceMeters > 350) {
-              // Incident is NOT on the route we are going to travel - skip!
               continue;
             }
           }
@@ -572,7 +590,7 @@ export default function RealMap({
           const marker = L.marker(midPoint, { icon: incidentIcon });
           marker.bindPopup(`
             <div style="font-family: sans-serif; font-size: 12px; color: #0f172a; padding: 4px;">
-              <strong style="color: #ef4444;">⚠️ Active Incident / Lane Disruption</strong><br/>
+              <strong style="color: #FF5263;">⚠️ Active Incident / Lane Disruption</strong><br/>
               <strong>${edge.name}</strong><br/>
               Reason: ${inc.reason || 'Roadblock / Collision'}<br/>
               Speed Penalty: <strong>${Math.round(edge.speedLimit * inc.factor)} km/h</strong> (Limit: ${edge.speedLimit} km/h)
@@ -582,7 +600,7 @@ export default function RealMap({
         }
       }
     }
-  }, [trafficModel, onSelectEdge, activeSelectedRouteKey, recommendedRoute, alternativeRoutes]);
+  }, [trafficModel, onSelectEdge, activeSelectedRouteKey, recommendedRoute, alternativeRoutes, showRoadLayer, showTrafficLayer]);
 
   // 4. Render Origin / Destination Markers and Fit Bounds (When not navigating)
   useEffect(() => {
@@ -625,7 +643,12 @@ export default function RealMap({
       if (validCoords.length < 2) return;
       if (route.algorithm === activeSelectedRouteKey) return; // Selected route is drawn with live traffic colors on top
 
-      const routeColor = route.algorithm === 'DIJKSTRA' ? '#f59e0b' : '#a855f7';
+      const routeColor =
+        route.algorithm === 'DIJKSTRA' || route.algorithm === 'SHORTEST'
+          ? '#FFB547'
+          : route.algorithm === 'LESS_CONGESTION'
+            ? '#18C98B'
+            : '#9270FF';
 
       const altLine = L.polyline(validCoords, {
         color: routeColor,
@@ -668,35 +691,43 @@ export default function RealMap({
           lineJoin: 'round'
         }).addTo(layersRef.current.routesLayer!);
 
-        // Calculate traffic segments:
-        const segments = getTrafficColoredSegments(validActiveCoords, trafficModel, vehicleMode);
+        if (!showTrafficLayer) {
+          L.polyline(validActiveCoords, {
+            color: '#00D9FF',
+            weight: 6,
+            opacity: 0.95,
+            lineCap: 'round',
+            lineJoin: 'round'
+          }).addTo(layersRef.current.routesLayer!);
+        } else {
+          const segments = getTrafficColoredSegments(validActiveCoords, trafficModel, vehicleMode);
 
-        segments.forEach(seg => {
-          const validSegCoords = (seg.coords || []).filter(c => isValidLatLng(c));
-          if (validSegCoords.length < 2) return;
+          segments.forEach(seg => {
+            const validSegCoords = (seg.coords || []).filter(c => isValidLatLng(c));
+            if (validSegCoords.length < 2) return;
 
-          const segLine = L.polyline(validSegCoords, {
-          color: seg.color,
-          weight: 6,
-          opacity: 0.96,
-          lineCap: 'round',
-          lineJoin: 'round'
-        });
+            const segLine = L.polyline(validSegCoords, {
+              color: seg.color,
+              weight: 6,
+              opacity: 0.96,
+              lineCap: 'round',
+              lineJoin: 'round'
+            });
 
-        const statusBadge = seg.status === 'high' ? '🔴 High Traffic' : seg.status === 'moderate' ? '🟡 Medium Traffic' : '🟢 Free Road (Normal)';
+            const statusBadge = seg.status === 'high' ? '🔴 High Traffic' : seg.status === 'moderate' ? '🟡 Medium Traffic' : '🟢 Free Road (Normal)';
 
-        segLine.bindTooltip(`
-          <div style="font-family: sans-serif; font-size: 11px; padding: 4px; min-width: 150px;">
-            <strong style="color: ${seg.color};">${statusBadge}</strong><br/>
-            ${seg.label}<br/>
-            Est. Speed: <strong>${seg.speedKmH} km/h</strong> • V/C: <strong>${seg.vcRatio}</strong>
-          </div>
-        `, { sticky: true });
+            segLine.bindTooltip(`
+              <div style="font-family: sans-serif; font-size: 11px; padding: 4px; min-width: 150px;">
+                <strong style="color: ${seg.color};">${statusBadge}</strong><br/>
+                ${seg.label}<br/>
+                Est. Speed: <strong>${seg.speedKmH} km/h</strong> • V/C: <strong>${seg.vcRatio}</strong>
+              </div>
+            `, { sticky: true });
 
-        segLine.addTo(layersRef.current.routesLayer!);
-      });
+            segLine.addTo(layersRef.current.routesLayer!);
+          });
+        }
 
-      // If route changed and not currently navigating, fit bounds
       if (!isNavigating) {
         const routeBounds = L.latLngBounds(validActiveCoords);
         if (routeBounds.isValid()) {
@@ -705,14 +736,14 @@ export default function RealMap({
       }
     }
   }
-  }, [recommendedRoute, alternativeRoutes, activeSelectedRouteKey, setActiveSelectedRouteKey, trafficModel, vehicleMode, isNavigating]);
+  }, [recommendedRoute, alternativeRoutes, activeSelectedRouteKey, setActiveSelectedRouteKey, trafficModel, vehicleMode, isNavigating, showTrafficLayer]);
 
-  // 5b. Render Traffic Signal Icons along the Active Route with interactive wait time popups
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !layersRef.current.signalsLayer) return;
 
     layersRef.current.signalsLayer.clearLayers();
+    if (!showTrafficLayer) return;
 
     const activeRoute = alternativeRoutes.find(r => r.algorithm === activeSelectedRouteKey) || recommendedRoute;
     if (!activeRoute || !activeRoute.polylineCoords || activeRoute.polylineCoords.length === 0) return;
@@ -828,7 +859,7 @@ export default function RealMap({
 
       marker.addTo(layersRef.current.signalsLayer!);
     });
-  }, [recommendedRoute, alternativeRoutes, activeSelectedRouteKey, trafficModel, vehicleMode, signalTick]);
+  }, [recommendedRoute, alternativeRoutes, activeSelectedRouteKey, trafficModel, vehicleMode, signalTick, showTrafficLayer]);
 
   // 6. Render Live GPS Location & Accuracy Circle
   useEffect(() => {
@@ -900,7 +931,7 @@ export default function RealMap({
   const activeRoute = alternativeRoutes.find(r => r.algorithm === activeSelectedRouteKey) || recommendedRoute;
 
   // Check if any active traffic incident occurs directly on the route we are traveling
-  const travelPolyline = activeRoute?.polylineCoords || [];
+  const travelPolyline = useMemo(() => activeRoute?.polylineCoords || [], [activeRoute]);
   const incidentOnActiveRoute = useMemo(() => {
     if (!travelPolyline || travelPolyline.length < 2) return null;
     for (const [edgeId, inc] of trafficModel.incidents.entries()) {
@@ -972,51 +1003,36 @@ export default function RealMap({
         />
       )}
 
-      {/* Top Left Floating Badges */}
       {!isNavigating && (
-        <div style={{
-          position: 'absolute',
-          top: '0.85rem',
-          left: '0.85rem',
-          zIndex: 10,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '6px',
-          flexWrap: 'wrap'
-        }}>
-          <div className="map-badge">
-            <span className="status-chip-dot green"></span>
-            <span>OpenStreetMap ({mapStyle === 'dark' ? 'Stadia Tiles' : 'Standard'})</span>
-          </div>
-          <div className="map-badge">
-            <span>Road Layer</span>
-          </div>
-          <div className="map-badge">
-            <span>Traffic (Simulated)</span>
-            <span className="simulated-badge">SIMULATED</span>
-          </div>
-        </div>
-      )}
-
-      {/* Top Right: Layer Toggle Button */}
-      {!isNavigating && (
-        <div style={{
-          position: 'absolute',
-          top: '0.85rem',
-          right: '0.85rem',
-          zIndex: 10
-        }}>
+        <div className="map-layer-pill-group">
           <button
-            onClick={() => setMapStyle(prev => prev === 'dark' ? 'osm' : 'dark')}
-            className="map-control-btn"
-            title="Toggle Map Style (Dark / OSM)"
+            type="button"
+            onClick={() => setShowRoadLayer(prev => !prev)}
+            className={`map-overlay-chip ${showRoadLayer ? 'active' : ''}`}
+            title="Toggle Road Network Layer"
           >
-            <Layers size={16} color="#38bdf8" />
+            <span>Roads</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowTrafficLayer(prev => !prev)}
+            className={`map-overlay-chip ${showTrafficLayer ? 'active' : ''}`}
+            title="Toggle Simulated Traffic & Signals Layer"
+          >
+            <span>Traffic (Sim)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapStyle(prev => prev === 'dark' ? 'osm' : 'dark')}
+            className="map-overlay-chip"
+            title="Switch Map Style (Stadia Dark / OpenStreetMap)"
+          >
+            <Layers size={13} color="#00D9FF" />
+            <span>{mapStyle === 'dark' ? 'Dark' : 'OSM'}</span>
           </button>
         </div>
       )}
 
-      {/* Right Edge: Floating Map Action Controls */}
       {!isNavigating && (
         <div style={{
           position: 'absolute',
@@ -1028,57 +1044,51 @@ export default function RealMap({
           flexDirection: 'column',
           gap: '6px'
         }}>
-          {/* Compass / Orientation */}
           <button
+            type="button"
             onClick={handleFitRoute}
             className="map-control-btn"
-            title="Orient North / Reset Bearing"
+            title="Fit Route / Reset View"
+            aria-label="Fit Route"
           >
-            <Compass size={16} color="#38bdf8" />
+            <Compass size={16} color="#00D9FF" />
           </button>
 
-          {/* Recenter / Locate Me */}
           <button
+            type="button"
             onClick={handleCenterOnUser}
             className="map-control-btn"
             title={gpsPosition ? "Center on My Location" : "Acquire GPS Location"}
-            style={{ color: isGpsTracking ? '#4ade80' : '#cbd5e1' }}
+            aria-label="Center on My Location"
+            style={{ color: isGpsTracking ? '#18C98B' : '#CBD5E1' }}
           >
             <Locate size={16} />
           </button>
 
-          {/* Zoom In */}
           <button
+            type="button"
             onClick={() => mapInstanceRef.current?.zoomIn()}
             className="map-control-btn"
             title="Zoom In"
+            aria-label="Zoom In"
             style={{ fontWeight: 700, fontSize: '15px' }}
           >
             +
           </button>
 
-          {/* Zoom Out */}
           <button
+            type="button"
             onClick={() => mapInstanceRef.current?.zoomOut()}
             className="map-control-btn"
             title="Zoom Out"
+            aria-label="Zoom Out"
             style={{ fontWeight: 700, fontSize: '15px' }}
           >
             −
           </button>
-
-          {/* Layers Switcher */}
-          <button
-            onClick={() => setMapStyle(prev => prev === 'dark' ? 'osm' : 'dark')}
-            className="map-control-btn"
-            title="Switch Map Layers"
-          >
-            <Layers size={15} color="#94a3b8" />
-          </button>
         </div>
       )}
 
-      {/* Bottom Left: Scale Indicator */}
       {!isNavigating && (
         <div className="map-scale-indicator">
           <span>5 km</span>
@@ -1086,30 +1096,25 @@ export default function RealMap({
         </div>
       )}
 
-      {/* Bottom Center: Traffic Level & Route Legend */}
       {!isNavigating && (
         <div className="map-legend-sleek">
-          <span className="legend-head">Traffic Level:</span>
+          <span className="legend-head">Traffic (Sim):</span>
           <span className="legend-pill-item">
-            <span className="legend-dot green" />
+            <span className="legend-dot" style={{ background: '#18C98B' }} />
             <span>Low</span>
           </span>
           <span className="legend-pill-item">
-            <span className="legend-dot yellow" />
+            <span className="legend-dot" style={{ background: '#FFB547' }} />
             <span>Moderate</span>
           </span>
           <span className="legend-pill-item">
-            <span className="legend-dot orange" />
+            <span className="legend-dot" style={{ background: '#FF5263' }} />
             <span>Heavy</span>
           </span>
-          <span className="legend-pill-item">
-            <span className="legend-dot red" />
-            <span>Severe Jam</span>
-          </span>
           <span className="legend-divider">|</span>
-          <span className="legend-pill-item text-cyan">
-            <span className="legend-quantum-line" />
-            <span style={{ fontWeight: 700 }}>Quantum Route</span>
+          <span className="legend-pill-item" style={{ color: '#00D9FF' }}>
+            <span className="legend-quantum-line" style={{ background: '#00D9FF' }} />
+            <span style={{ fontWeight: 600 }}>Quantum</span>
           </span>
         </div>
       )}

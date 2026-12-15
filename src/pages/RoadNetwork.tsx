@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { 
-  Compass, MapPin, Search, Filter, Database, 
-  ExternalLink, Layers, ArrowRight, ShieldCheck 
+  Compass, Search, Database, ShieldCheck 
 } from 'lucide-react';
 import { HYDERABAD_LOCATIONS, HYDERABAD_ROAD_EDGES } from '../data/static/hyderabadGeoData';
 

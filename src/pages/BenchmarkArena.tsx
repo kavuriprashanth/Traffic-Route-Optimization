@@ -115,13 +115,13 @@ export default function BenchmarkArenaPage() {
   };
 
   return (
-    <div style={{ height: 'calc(100vh - 73px)', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#07111F' }}>
       <div style={{
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        padding: '0.6rem 1.5rem',
-        background: 'rgba(15, 23, 42, 0.8)',
+        padding: '0.6rem 1.25rem',
+        background: '#0C1929',
         borderBottom: '1px solid var(--border-subtle)',
         fontSize: '0.8rem'
       }}>
