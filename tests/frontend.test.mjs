@@ -6,6 +6,7 @@ import {
   parseDepartureTimeToDate,
   computeArrivalClockTime
 } from '../src/utils/timeUtils.ts';
+import { ApiService } from '../src/services/api.ts';
 import { TrafficNetwork } from '../src/models/trafficModel.js';
 import { runDijkstra } from '../src/algorithms/dijkstra.js';
 import { runQGA } from '../src/algorithms/qga.js';
@@ -56,8 +57,12 @@ test('TrafficNetwork enumerates candidate paths and respects unreachable nodes a
   const unreachable = net.findCandidatePaths(1, 5, 4);
   assert.deepEqual(unreachable, []);
 
-  // Incident reduces effective capacity and raises BPR travel time
+  // BPR monotonicity under incidents & reduced effective capacity
   const baseCap = net.getEffectiveCapacity(net.links[0]);
+  const lowLoadTime = net.getLinkTravelTime(net.links[0], 5);
+  const highLoadTime = net.getLinkTravelTime(net.links[0], 60);
+  assert.ok(highLoadTime > lowLoadTime);
+
   net.setIncident('1-2', 0.25, 'Blocked lane');
   const incCap = net.getEffectiveCapacity(net.links[0]);
   assert.ok(incCap < baseCap);
@@ -86,5 +91,62 @@ test('Classical GA, QUBO, and QGA produce finite metrics and convergence history
     assert.ok(res && res.metrics);
     assert.ok(Number.isFinite(res.metrics.totalTravelTime) && res.metrics.totalTravelTime > 0);
     assert.ok(res.convergenceHistory.length > 0);
+  }
+});
+
+test('ApiService distinguishes ok, invalid_input, no_route, provider_failure, backend_exception, network_failure, and timeout', async () => {
+  const originalFetch = globalThis.fetch;
+  const service = new ApiService('http://localhost:8000');
+
+  try {
+    // 1. Valid 200 response
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ distance_km: 5, free_flow_mins: 6, predicted_travel_time_mins: 9.9, predicted_speed_kmh: 30, congestion_index: 1.65, is_peak: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    const okRes = await service.estimateTravelTimeSafe({ distance: 5, speed_limit: 50, capacity: 2000, time_of_day: 8.5, weather_factor: 1.0 });
+    assert.equal(okRes.ok, true);
+    if (okRes.ok) assert.equal(okRes.data.predicted_travel_time_mins, 9.9);
+
+    // 2. Invalid input (422)
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: 'Invalid weight bounds' }), { status: 422 });
+    const badInput = await service.optimizeRouteSafe({ origin: '1', destination: '20' });
+    assert.equal(badInput.ok, false);
+    if (!badInput.ok) assert.equal(badInput.error.kind, 'invalid_input');
+
+    // 3. No route (422 disconnected / path error)
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: 'QIGA could not find valid path from 1 to 99' }), { status: 422 });
+    const noRoute = await service.optimizeRouteSafe({ origin: '1', destination: '99' });
+    assert.equal(noRoute.ok, false);
+    if (!noRoute.ok) assert.equal(noRoute.error.kind, 'no_route');
+
+    // 4. Provider failure (503) & backend exception (500)
+    globalThis.fetch = async () => new Response('Unavailable', { status: 503 });
+    const prov = await service.runBenchmarkSafe({ num_vehicles: 30 });
+    if (!prov.ok) assert.equal(prov.error.kind, 'provider_failure');
+
+    globalThis.fetch = async () => new Response('Error', { status: 500 });
+    const srv = await service.runBenchmarkSafe({ num_vehicles: 30 });
+    if (!srv.ok) assert.equal(srv.error.kind, 'backend_exception');
+
+    // 5. Network failure & AbortError timeout
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const netFail = await service.runBenchmarkSafe({ num_vehicles: 30 });
+    if (!netFail.ok) assert.equal(netFail.error.kind, 'network_failure');
+
+    globalThis.fetch = async () => {
+      const err = new Error('The operation was aborted');
+      err.name = 'AbortError';
+      throw err;
+    };
+    const timedOut = await service.runBenchmarkSafe({ num_vehicles: 30 });
+    if (!timedOut.ok) assert.equal(timedOut.error.kind, 'timeout');
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

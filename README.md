@@ -1,6 +1,6 @@
 # Quantum-Inspired Intelligent Traffic Route Optimization
 
-A map-first intelligent transportation dashboard and multi-objective routing research platform. It separates **real-world road-geometry routing across India** (Stadia Maps Valhalla & OpenStreetMap OSRM) from an **experimental graph-optimization and traffic-simulation engine** running on the 24-node Sioux Falls network (Dijkstra, A*, Classical GA, QUBO Transverse-Field Annealing, and Quantum-Inspired Genetic Algorithm).
+A map-first intelligent transportation dashboard and multi-objective routing research platform. It separates **real-world road-geometry routing across India** (Stadia Maps Valhalla & OpenStreetMap OSRM) from an **experimental graph-optimization and traffic-simulation engine** running on the 24-node Sioux Falls network (Dijkstra, A*, Classical GA, QUBO Transverse-Field Annealing, and weighted multi-objective Quantum-Inspired Genetic Algorithm).
 
 ---
 
@@ -58,14 +58,16 @@ flowchart LR
   - `Overview.tsx`, `LiveTraffic.tsx`, `Incidents.tsx`, `RoadNetwork.tsx`, `MathTheory.tsx`, `SystemInformation.tsx`.
 - **Services (`src/services/`):** `routing.ts`, `geocoding.ts`, `traffic.ts`, `trafficSignals.ts`, `navigation.ts`, `api.ts`.
 
+- **API Client (`src/services/api.ts`):** Typed `ApiCallResult<T>` error taxonomy distinguishing `invalid_input`, `no_route`, `timeout`, `network_failure`, `provider_failure`, and `backend_exception`.
+
 ---
 
 ## Backend Architecture (`python_engine/`)
 
-- **`api/main.py`:** Thread-safe FastAPI application using `threading.Lock()`, explicit Pydantic validation, CORS whitelist via `ALLOWED_ORIGINS`, lifespan cache cleanup hook, and structured error handling (`400`/`404`/`422`/`500`).
-- **`traffic_network.py`:** Sioux Falls 24-node, 68-directed-link network with weather scaling, incident capacity multipliers, BPR latency evaluation, and loop-free candidate enumeration.
-- **`algorithms/`:** Modular `dijkstra.py`, `astar.py`, and `qiga/` (`qiga.py`, `fitness.py`, `qbit.py`).
-- **`qubo_annealing.py`, `qga.py`, `classical_ga.py`:** Fleet-level assignment solvers supporting optional deterministic `seed` and explicit `no_path_found` handling.
+- **`api/main.py`:** Concurrent-safe FastAPI service using micro-locked immutable snapshots (`_snapshot_network()`) so independent route and benchmark requests execute without blocking each other or `/health`. Validates inputs with Pydantic and returns structured HTTP `400`/`404`/`422`/`500` errors.
+- **`traffic_network.py`:** Sioux Falls 24-node, 68-directed-link network with explicit `assignment_interval_hours` flow-rate conversion ($q = N / \Delta t$), weather scaling, incident capacity multipliers, BPR latency evaluation, and loop-free candidate enumeration.
+- **`algorithms/`:** Modular `dijkstra.py`, `astar.py`, and weighted multi-objective `qiga/` (`qiga.py`, `fitness.py`, `qbit.py`, seeded `mutation.py`).
+- **`qubo_annealing.py`, `qga.py`, `classical_ga.py`:** Fleet-level assignment solvers supporting optional deterministic `seed`, QUBO $N \times N$ matrix validation (`validate_qubo_matrix`, `evaluate_qubo_binary`, `build_link_qubo_matrix`), and explicit `no_path_found`/`empty_graph` handling.
 - **`ml/`:** `features.py`, deterministic `predict.py`, and stub `train.py`.
 
 ---
@@ -75,10 +77,10 @@ flowchart LR
 - **Dijkstra (`dijkstra.py`):** Min-heap single-source shortest path with validation against empty graphs, missing nodes, and negative weights.
 - **A\* Search (`astar.py`):** Priority-queue heuristic search using admissible heuristics aligned to edge cost units (geographic km or free-flow minutes, defaulting to exact `0.0` heuristic on abstract graphs). Matches Dijkstra optimal cost on non-negative weights.
 - **Classical GA (`classical_ga.py`):** Integer chromosome route selection with tournament selection, crossover, and mutation.
-- **Quantum-Inspired GA (`algorithms/qiga/`, `qga.py`):** Classical evolutionary search encoding candidate routes via Q-bit probability amplitudes ($|\psi\rangle = \cos\theta|0\rangle + \sin\theta|1\rangle$) and rotation gate updates evaluated against candidate-normalized multi-objective Pareto fitness (travel time, max $V/C$, distance, fuel, $\text{CO}_2$, bottlenecks).
-- **Simulated Quantum Annealing / QUBO (`qubo_annealing.py`):** Classical Metropolis/transverse-field cooling schedule minimizing Total System Travel Time plus quadratic link-capacity overflow penalties.
+- **Quantum-Inspired GA (`algorithms/qiga/`, `qga.py`):** Classical evolutionary search encoding candidate routes via Q-bit probability amplitudes ($|\psi\rangle = \cos\theta|0\rangle + \sin\theta|1\rangle$), rotation gate updates, and seeded mutation evaluated against a candidate-normalized **weighted linear scalar objective** (travel time, max $V/C$, distance, fuel, $\text{CO}_2$, bottlenecks) — documented transparently as weighted multi-objective optimization rather than non-dominated Pareto sorting.
+- **Simulated Quantum Annealing / QUBO (`qubo_annealing.py`):** Classical Metropolis/transverse-field cooling schedule minimizing Total System Travel Time plus interval-normalized quadratic link-capacity overflow penalties ($\max(0, V_e/\Delta t - C_e)^2$), with $N \times N$ matrix validation helpers.
 
-> **Benchmark Honesty Note:** Depending on fleet size, candidate enumeration depth ($k = 4$), and incident geometry, greedy shortest-path Dijkstra can outperform stochastic metaheuristics on lightly loaded networks. Benchmark endpoints and CLI scripts report raw measured outputs directly without artificially inflating metaheuristic scores.
+> **Benchmark & PoA Honesty Note:** Analytics report direct **Benchmark Total Travel Time Comparisons** (`TSTT Ratio`), not formal Wardrop Price of Anarchy (UE vs. SO equilibrium is not iterated). Depending on fleet load and candidate path depth ($k = 4$), greedy Dijkstra can outperform stochastic metaheuristics; raw measured results are displayed without artificial scaling.
 
 ---
 
@@ -164,14 +166,15 @@ docker compose up --build
 ## Testing & Verification
 
 ```bash
-# TypeScript typecheck, lint, unit tests, and production bundle
+# TypeScript typecheck, lint, unit/API client tests (5 tests), and production bundle
 npx tsc --noEmit
 npm run lint
 npm test
 npm run build
 
-# Python algorithm & API suite
+# Python algorithm, QUBO matrix/unit, BPR, concurrency & API suite (13 tests)
 cd python_engine
+.venv\Scripts\python -m compileall -q . -x '\.venv'
 .venv\Scripts\python -m pytest tests -v
 
 # Standalone CLI benchmarks

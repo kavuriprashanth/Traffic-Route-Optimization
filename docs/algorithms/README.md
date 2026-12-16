@@ -1,16 +1,15 @@
 # Routing & Optimization Algorithms
 
-## Implemented & Planned Algorithms
+## Implemented Classical & Quantum-Inspired Algorithms
 
-### 1. Classical Dijkstra
-Greedy shortest path based on static free-flow travel time ($t_0$) or physical distance. Represents uncoordinated user-equilibrium baseline.
+### 1. Classical Dijkstra (`dijkstra.py`)
+Exact single-source shortest path minimizing non-negative edge costs ($t_0$, `effective_t0`, or distance). Rejects negative weights and returns explicit status codes on empty or disconnected graphs.
 
-### 2. A* (A-Star) Heuristic Search
-Goal-directed shortest path using admissible Haversine/Euclidean distance heuristics towards destination coordinates.
+### 2. A\* Heuristic Search (`astar.py`)
+Informed best-first search $f(n) = g(n) + h(n)$ with unit-consistent admissible heuristics (matches Dijkstra optimal cost on non-negative weights).
 
-### 3. Quantum-Inspired Genetic Algorithm (QIGA)
-Multi-objective optimization algorithm utilizing:
-- **Quantum Bit (Q-bit) Angle Representation**: Phase angles $\theta \in [0, \pi/2]$ defining superposition states.
-- **Quantum Rotation Gates**: Dynamic phase update $U(\Delta\theta)$ driving the population towards non-dominated Pareto solutions.
-- **Quantum Dynamic Mutation**: Phase inversion and stochastic perturbation to escape local optima.
-- **Fitness Function**: Multi-criteria weighted cost balancing travel time, congestion (V/C), distance, fuel, and emissions.
+### 3. Quantum-Inspired Genetic Algorithm (`qiga/`, `qga.py`)
+Classical evolutionary search using Q-bit angle superposition ($\theta \in (0, \pi/2)$), rotation gate updates, and seeded quantum NOT mutation (`rng` parameter). Optimizes a **weighted linear scalarization** across travel time, congestion ($V/C$), distance, estimated fuel, and $\text{CO}_2$ (weighted multi-objective optimization; not non-dominated Pareto sorting).
+
+### 4. Simulated Quantum Annealing (`qubo_annealing.py`)
+Classical Metropolis/transverse-field cooling schedule over binary route-choice states, paired with explicit $N \times N$ QUBO matrix construction/validation and flow-rate capacity penalties ($\text{vehicles} / \Delta t$ vs. link capacity).

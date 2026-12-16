@@ -1,7 +1,9 @@
 """
-Integration tests for FastAPI REST API endpoints using FastAPI TestClient.
-Covers valid contracts, invalid input HTTP status codes, incident syncing, benchmark, and estimation validation.
+Integration & concurrency tests for FastAPI REST API endpoints.
+Covers valid contracts, invalid input HTTP status codes, incident syncing, benchmark,
+prediction validation, and isolated concurrent execution.
 """
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from fastapi.testclient import TestClient
 
@@ -55,37 +57,40 @@ class TestAPI(unittest.TestCase):
         data = res.json()
         for algo in ("DIJKSTRA", "ASTAR", "QGA", "QUBO"):
             self.assertIn(algo, data["comparison"])
+        self.assertEqual(data["comparison"]["QGA"]["type"], "Weighted Multi-Objective QGA Route")
         self.assertAlmostEqual(
             data["comparison"]["DIJKSTRA"]["travelTimeMins"],
             data["comparison"]["ASTAR"]["travelTimeMins"],
             places=4,
         )
 
-        # Invalid origin must fail explicitly with 400
-        bad_orig = self.client.post("/routes/optimize", json={"origin": "999", "destination": "20"})
-        self.assertEqual(bad_orig.status_code, 400)
-
-        # Invalid destination must fail explicitly with 400
-        bad_dest = self.client.post("/routes/optimize", json={"origin": "1", "destination": "invalid_node"})
-        self.assertEqual(bad_dest.status_code, 400)
-
-        # Unsupported algorithm must return 400
-        bad_algo = self.client.post("/routes/optimize", json={"origin": "1", "destination": "20", "algorithm": "UNKNOWN"})
-        self.assertEqual(bad_algo.status_code, 400)
+        # Invalid origin / destination / algorithm must return 400
+        self.assertEqual(
+            self.client.post("/routes/optimize", json={"origin": "999", "destination": "20"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post("/routes/optimize", json={"origin": "1", "destination": "invalid_node"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post("/routes/optimize", json={"origin": "1", "destination": "20", "algorithm": "UNKNOWN"}).status_code,
+            400,
+        )
 
         # Invalid weight (> 1.0) must return 422 Pydantic validation error
-        bad_weight = self.client.post(
-            "/routes/optimize",
-            json={"origin": "1", "destination": "20", "weights": {"timeWeight": 5.0}},
+        self.assertEqual(
+            self.client.post(
+                "/routes/optimize",
+                json={"origin": "1", "destination": "20", "weights": {"timeWeight": 5.0}},
+            ).status_code,
+            422,
         )
-        self.assertEqual(bad_weight.status_code, 422)
 
     def test_incident_toggle_and_validation(self):
-        # Non-existent link must return 404
         missing_res = self.client.post("/incidents/toggle", json={"link_id": "nonexistent-999"})
         self.assertEqual(missing_res.status_code, 404)
 
-        # Valid link toggles injected -> cleared and reflects in /traffic/network
         inj = self.client.post("/incidents/toggle", json={"link_id": "1-3", "capacity_multiplier": 0.2})
         self.assertEqual(inj.status_code, 200)
         self.assertEqual(inj.json()["status"], "injected")
@@ -105,8 +110,7 @@ class TestAPI(unittest.TestCase):
         for item in results:
             self.assertEqual(item["metrics"]["valid_route_pct"], 100.0)
 
-        bad_bench = self.client.post("/benchmark/run", json={"num_vehicles": 1})
-        self.assertEqual(bad_bench.status_code, 422)
+        self.assertEqual(self.client.post("/benchmark/run", json={"num_vehicles": 1}).status_code, 422)
 
         pred = self.client.post(
             "/ml/predict",
@@ -117,8 +121,25 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(pred_data["estimation_method"], "deterministic_bpr_peak_heuristic")
         self.assertTrue(pred_data["is_peak"])
 
-        bad_pred = self.client.post("/ml/predict", json={"distance": -5.0})
-        self.assertEqual(bad_pred.status_code, 422)
+        self.assertEqual(self.client.post("/ml/predict", json={"distance": -5.0}).status_code, 422)
+
+    def test_concurrent_isolated_requests(self):
+        def _call_opt(seed_val):
+            return self.client.post(
+                "/routes/optimize",
+                json={"origin": "1", "destination": "20", "algorithm": "QGA", "seed": seed_val},
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses = list(pool.map(_call_opt, [10, 10, 10, 10]))
+
+        first_json = responses[0].json()
+        for r in responses:
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(
+                r.json()["comparison"]["QGA"]["travelTimeMins"],
+                first_json["comparison"]["QGA"]["travelTimeMins"],
+            )
 
 
 if __name__ == "__main__":

@@ -1,17 +1,16 @@
 # Research & Theoretical Foundations
 
-This directory stores research notes, papers, mathematical proofs, and experimental hypotheses.
+This directory documents mathematical models used in the simulation and optimization platform.
 
-## Theoretical Models
+## Formulations & Scope
 
-### Bureau of Public Roads (BPR) Link Congestion Latency
-$$t_e(V_e) = t_0(e) \cdot \left[ 1 + \alpha \cdot \left( \frac{V_e}{C_e} \right)^\beta \right]$$
-where $\alpha = 0.15$ and $\beta = 4.0$.
+### 1. Bureau of Public Roads (BPR) Congestion Latency
+$$t_e(V_e) = t_0(e) \cdot \left[ 1 + \alpha \cdot \left( \frac{V_e}{C_{e,\text{eff}}} \right)^\beta \right]$$
+where $\alpha = 0.15$, $\beta = 4.0$, $V_e$ is flow rate over assignment interval $\Delta t$, and $C_{e,\text{eff}}$ scales base capacity by weather and active incidents.
 
-### Quantum Q-bit Representation
-$$|\psi\rangle = \cos(\theta)|0\rangle + \sin(\theta)|1\rangle$$
-with probability amplitudes $|\alpha|^2 + |\beta|^2 = 1$.
+### 2. Q-bit Representation (Classical Simulation)
+$$|\psi\rangle = \cos(\theta)|0\rangle + \sin(\theta)|1\rangle, \quad |\alpha|^2 + |\beta|^2 = 1$$
+Simulated on classical CPUs with seeded rotation gates and weighted scalar fitness; this does not execute on quantum hardware.
 
-### Price of Anarchy (PoA)
-$$\text{PoA} = \frac{\text{Total System Travel Time (User Equilibrium)}}{\text{Total System Travel Time (System Optimum)}}$$
-Measures the degradation in network efficiency caused by selfish, uncoordinated driver choices compared to quantum-inspired coordinated routing.
+### 3. Theoretical Price of Anarchy vs. Implemented Benchmark Comparison
+In routing theory, $\text{PoA} = \text{TSTT}(\text{UE}) / \text{TSTT}(\text{SO})$ compares exact Wardrop User Equilibrium against Centralized System Optimum. Because the benchmark modules evaluate static shortest-path Dijkstra against finite-generation heuristics (`CGA`, `QUBO`, `QGA`) rather than iterative equilibrium solvers, application analytics label this metric **Benchmark Total Travel Time Comparison** (`TSTT Ratio`) rather than formal PoA.
