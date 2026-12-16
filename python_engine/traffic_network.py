@@ -8,11 +8,12 @@ from typing import Dict, Any, List, Optional
 
 
 class TrafficNetwork:
-    def __init__(self, name: str = "Sioux Falls Benchmark"):
+    def __init__(self, name: str = "Sioux Falls Benchmark", assignment_interval_hours: float = 1.0):
         self.name = name
         self.alpha = 0.15
         self.beta = 4.0
         self.weather_factor = 1.0
+        self.assignment_interval_hours = max(float(assignment_interval_hours), 1e-3)
         self.incidents: Dict[str, float] = {}  # link_id -> capacity_multiplier
 
         # Sioux Falls canonical 24-node benchmark network (68 directed links)
@@ -122,9 +123,15 @@ class TrafficNetwork:
             return t0 * 100.0 * weather_penalty
         return t0 * weather_penalty * (1.0 / max(inc_factor, 0.05) if inc_factor < 1.0 else 1.0)
 
-    def get_link_travel_time(self, link: Dict[str, Any], volume: float) -> float:
+    def vehicles_to_flow_rate(self, vehicle_count: float, interval_hours: Optional[float] = None) -> float:
+        """Converts discrete vehicle trips within an assignment window to flow rate (veh / period)."""
+        dt = max(float(interval_hours if interval_hours is not None else self.assignment_interval_hours), 1e-3)
+        return float(vehicle_count) / dt
+
+    def get_link_travel_time(self, link: Dict[str, Any], vehicle_count: float, interval_hours: Optional[float] = None) -> float:
         cap = self.get_effective_capacity(link)
-        vc = volume / cap
+        flow_rate = self.vehicles_to_flow_rate(vehicle_count, interval_hours)
+        vc = flow_rate / cap
         return float(link["t0"]) * (1.0 + self.alpha * math.pow(vc, self.beta))
 
     def find_candidate_paths(self, origin: int, dest: int, k: int = 4) -> List[Dict[str, Any]]:
@@ -202,17 +209,18 @@ class TrafficNetwork:
         total_distance_km = 0.0
 
         for link in self.links:
-            v = volumes[link["id"]]
+            v_count = volumes[link["id"]]
+            flow_rate = self.vehicles_to_flow_rate(v_count)
             c = self.get_effective_capacity(link)
-            vc = v / c
-            tt = self.get_link_travel_time(link, v)
+            vc = flow_rate / c
+            tt = self.get_link_travel_time(link, v_count)
             if vc > max_vc:
                 max_vc = vc
             if vc >= 1.0:
                 severe_count += 1
-            tstt += v * tt
-            free_flow_tstt += v * float(link["t0"])
-            total_distance_km += v * float(link["distance"])
+            tstt += v_count * tt
+            free_flow_tstt += v_count * float(link["t0"])
+            total_distance_km += v_count * float(link["distance"])
 
         n_veh = max(valid_routes, 1)
         avg_tt = tstt / n_veh

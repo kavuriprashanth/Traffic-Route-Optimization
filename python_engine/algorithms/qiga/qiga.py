@@ -1,7 +1,7 @@
 """
 Quantum-Inspired Genetic Algorithm (QIGA) main optimization routine.
-Executes classical quantum-inspired multi-objective Pareto traffic routing using
-Q-bit phase representation, Quantum Rotation Gates, and Dynamic Quantum Mutation.
+Executes classical quantum-inspired weighted multi-objective routing using
+Q-bit phase representation, Quantum Rotation Gates, and seeded Quantum Mutation.
 """
 import math
 import random
@@ -170,7 +170,7 @@ def qiga_optimize(
     seed: Optional[int] = None
 ) -> Dict[str, Any]:
     """
-    Executes multi-objective Pareto traffic routing optimization using QIGA.
+    Executes weighted multi-objective traffic routing optimization using QIGA.
     Supports an optional random seed for reproducible evaluation.
     """
     edge_lookup, nodes = _validate_and_index_edges(graph)
@@ -305,7 +305,8 @@ def qiga_optimize(
             if rng.random() < 0.05:
                 population_angles[p] = apply_quantum_mutation(
                     population_angles[p],
-                    mutation_rate=0.05
+                    mutation_rate=0.05,
+                    rng=rng
                 )
 
     return {

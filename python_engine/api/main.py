@@ -4,6 +4,7 @@ Provides REST endpoints for graph-based route optimization, multi-algorithm benc
 simulated network state, incident toggling, and deterministic travel-time estimation.
 """
 from contextlib import asynccontextmanager
+import logging
 import os
 import sys
 import threading
@@ -28,24 +29,37 @@ from traffic.simulator import TrafficSimulator
 from ml.predict import predict_travel_time
 
 
+logger = logging.getLogger("traffic_api")
+if not logger.handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+_allowed_origins = [origin.strip() for origin in _raw_origins.split(",") if origin.strip()]
+_debug_mode = os.getenv("DEBUG", "false").strip().lower() in ("1", "true", "yes")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Startup initialization
+    logger.info(
+        "Starting Traffic Optimization API (debug=%s, origins=%s, nodes=%d, links=%d)",
+        _debug_mode,
+        _allowed_origins,
+        len(active_network.nodes),
+        len(active_network.links),
+    )
+    if "*" in _allowed_origins:
+        logger.warning("CORS ALLOWED_ORIGINS contains '*' — restrict origins in production deployments.")
     yield
-    # Clean shutdown hook
     with _state_lock:
         active_network.clear_cache()
 
 
 app = FastAPI(
     title="Quantum-Inspired Intelligent Traffic Route Optimization API",
-    description="Graph optimization service providing Dijkstra, A*, Classical GA, QIGA, QUBO, BPR simulation, and travel-time estimation.",
+    description="Graph optimization service providing Dijkstra, A*, Classical GA, QIGA, QUBO, BPR simulation, and deterministic travel-time estimation.",
     version="1.0.0",
     lifespan=lifespan
 )
-
-_raw_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
-_allowed_origins = [origin.strip() for origin in _raw_origins.split(",") if origin.strip()]
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,17 +71,38 @@ app.add_middleware(
 
 
 @app.exception_handler(Exception)
-async def global_exception_handler(_request: Request, _exc: Exception):
+async def global_exception_handler(_request: Request, exc: Exception):
+    logger.exception("Unhandled optimization API error: %s", exc)
     return JSONResponse(
         status_code=500,
-        content={"detail": "Internal optimization engine error. Please verify request parameters."}
+        content={
+            "error_code": "backend_exception",
+            "detail": "Internal optimization engine error. Please verify request parameters."
+        }
     )
 
 
-# Shared benchmark network & simulator protected by lock for concurrent safety
+# Shared state protected by micro-lock ONLY during reads/writes; heavy solves run on isolated snapshots
 _state_lock = threading.Lock()
 active_network = TrafficNetwork(name="Sioux Falls Benchmark Network")
 traffic_simulator = TrafficSimulator(time_of_day=8.5, day_type="weekday")
+
+
+def _snapshot_network() -> TrafficNetwork:
+    """Creates an isolated, thread-safe network snapshot so concurrent requests do not serialize."""
+    with _state_lock:
+        snap = TrafficNetwork(
+            name=active_network.name,
+            assignment_interval_hours=active_network.assignment_interval_hours,
+        )
+        snap.weather_factor = active_network.weather_factor
+        snap.incidents = dict(active_network.incidents)
+        if not active_network.nodes:
+            snap.nodes = []
+            snap.links = []
+            snap._link_map = {}
+            snap._adj = {}
+        return snap
 
 
 class OptimizationWeights(BaseModel):
@@ -183,120 +218,120 @@ def optimize_route(req: RouteOptimizeRequest):
     dest = _parse_node_id(req.destination)
     weights_dict = req.weights.model_dump() if req.weights else {}
 
-    with _state_lock:
-        if not active_network.nodes:
-            raise HTTPException(status_code=503, detail="Active traffic network has no nodes loaded.")
-        if orig not in active_network.nodes:
-            raise HTTPException(status_code=400, detail=f"Origin node '{req.origin}' does not exist in {active_network.name}.")
-        if dest not in active_network.nodes:
-            raise HTTPException(status_code=400, detail=f"Destination node '{req.destination}' does not exist in {active_network.name}.")
+    net_snapshot = _snapshot_network()
+    if not net_snapshot.nodes:
+        raise HTTPException(status_code=503, detail="Active traffic network has no nodes loaded.")
+    if orig not in net_snapshot.nodes:
+        raise HTTPException(status_code=400, detail=f"Origin node '{req.origin}' does not exist in {net_snapshot.name}.")
+    if dest not in net_snapshot.nodes:
+        raise HTTPException(status_code=400, detail=f"Destination node '{req.destination}' does not exist in {net_snapshot.name}.")
 
-        results = {}
+    results = {}
 
-        if algo in ["DIJKSTRA", "ALL"]:
-            t0 = time.perf_counter()
-            d_res = dijkstra_shortest_path(active_network, orig, dest, weight_key="effective_t0")
-            if d_res["status"] != "success":
-                raise HTTPException(status_code=422, detail=f"Dijkstra could not find path from {orig} to {dest} ({d_res['status']}).")
-            results["DIJKSTRA"] = {
-                "algorithm": "DIJKSTRA",
-                "name": "Classical Dijkstra (Shortest Effective Time)",
-                "type": "Exact Shortest Path",
-                "path": d_res["path"],
-                "edges": d_res["edges"],
-                "travelTimeMins": d_res["cost"],
-                "distanceKm": d_res["distance"],
-                "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
-            }
+    if algo in ["DIJKSTRA", "ALL"]:
+        t0 = time.perf_counter()
+        d_res = dijkstra_shortest_path(net_snapshot, orig, dest, weight_key="effective_t0")
+        if d_res["status"] != "success":
+            raise HTTPException(status_code=422, detail=f"Dijkstra could not find path from {orig} to {dest} ({d_res['status']}).")
+        results["DIJKSTRA"] = {
+            "algorithm": "DIJKSTRA",
+            "name": "Classical Dijkstra (Shortest Effective Time)",
+            "type": "Exact Shortest Path",
+            "path": d_res["path"],
+            "edges": d_res["edges"],
+            "travelTimeMins": d_res["cost"],
+            "distanceKm": d_res["distance"],
+            "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
+        }
 
-        if algo in ["ASTAR", "ALL"]:
-            t0 = time.perf_counter()
-            a_res = astar_shortest_path(active_network, orig, dest, weight_key="effective_t0")
-            if a_res["status"] != "success":
-                raise HTTPException(status_code=422, detail=f"A* could not find path from {orig} to {dest} ({a_res['status']}).")
-            results["ASTAR"] = {
-                "algorithm": "ASTAR",
-                "name": "A* Heuristic Search",
-                "type": "Heuristic Optimal Path",
-                "path": a_res["path"],
-                "edges": a_res["edges"],
-                "travelTimeMins": a_res["cost"],
-                "distanceKm": a_res["distance"],
-                "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
-            }
+    if algo in ["ASTAR", "ALL"]:
+        t0 = time.perf_counter()
+        a_res = astar_shortest_path(net_snapshot, orig, dest, weight_key="effective_t0")
+        if a_res["status"] != "success":
+            raise HTTPException(status_code=422, detail=f"A* could not find path from {orig} to {dest} ({a_res['status']}).")
+        results["ASTAR"] = {
+            "algorithm": "ASTAR",
+            "name": "A* Heuristic Search",
+            "type": "Heuristic Optimal Path",
+            "path": a_res["path"],
+            "edges": a_res["edges"],
+            "travelTimeMins": a_res["cost"],
+            "distanceKm": a_res["distance"],
+            "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
+        }
 
-        if algo in ["QGA", "QIGA", "ALL"]:
-            t0 = time.perf_counter()
-            q_res = qiga_optimize(
-                active_network,
-                orig,
-                dest,
-                weights=weights_dict,
-                pop_size=20,
-                max_generations=25,
-                seed=req.seed
-            )
-            if q_res["status"] != "success" or not q_res.get("best_route"):
-                raise HTTPException(status_code=422, detail=f"QIGA could not find valid path from {orig} to {dest} ({q_res['status']}).")
-            best_r = q_res["best_route"]
-            m = q_res["metrics"]
-            results["QGA"] = {
-                "algorithm": "QGA",
-                "name": "Quantum-Inspired Genetic Algorithm (QGA)",
-                "type": "Multi-Objective Quantum-Inspired Pareto Route",
-                "path": best_r.get("nodes", []),
-                "edges": best_r.get("link_ids", []),
-                "travelTimeMins": m["travelTimeMins"],
-                "distanceKm": m["distanceKm"],
-                "maxVcRatio": m["maxVcRatio"],
-                "fuelLitres": m["fuelLitres"],
-                "co2Kg": m["co2Kg"],
-                "fitness": q_res["fitness"],
-                "history": q_res["history"],
-                "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
-            }
+    if algo in ["QGA", "QIGA", "ALL"]:
+        t0 = time.perf_counter()
+        q_res = qiga_optimize(
+            net_snapshot,
+            orig,
+            dest,
+            weights=weights_dict,
+            pop_size=20,
+            max_generations=25,
+            seed=req.seed
+        )
+        if q_res["status"] != "success" or not q_res.get("best_route"):
+            raise HTTPException(status_code=422, detail=f"QIGA could not find valid path from {orig} to {dest} ({q_res['status']}).")
+        best_r = q_res["best_route"]
+        m = q_res["metrics"]
+        results["QGA"] = {
+            "algorithm": "QGA",
+            "name": "Quantum-Inspired Genetic Algorithm (QGA)",
+            "type": "Weighted Multi-Objective QGA Route",
+            "path": best_r.get("nodes", []),
+            "edges": best_r.get("link_ids", []),
+            "travelTimeMins": m["travelTimeMins"],
+            "distanceKm": m["distanceKm"],
+            "maxVcRatio": m["maxVcRatio"],
+            "fuelLitres": m["fuelLitres"],
+            "co2Kg": m["co2Kg"],
+            "fitness": q_res["fitness"],
+            "history": q_res["history"],
+            "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
+        }
 
-        if algo in ["QUBO", "ALL"]:
-            t0 = time.perf_counter()
-            single_trip = [{"id": 0, "origin": orig, "dest": dest}]
-            qubo_res = run_qubo(active_network, single_trip, max_steps=30, seed=req.seed)
-            if not qubo_res or qubo_res.get("status") != "success" or not qubo_res.get("best_routes"):
-                raise HTTPException(status_code=422, detail=f"QUBO could not find valid path from {orig} to {dest}.")
-            first_route = qubo_res["best_routes"][0]
-            results["QUBO"] = {
-                "algorithm": "QUBO",
-                "name": "Simulated Quantum Annealing (QUBO)",
-                "type": "Classical Transverse-Field Annealing",
-                "path": first_route.get("nodes", []),
-                "edges": first_route.get("link_ids", []),
-                "travelTimeMins": qubo_res["metrics"]["avg_travel_time"],
-                "distanceKm": first_route.get("distance", qubo_res["metrics"]["total_distance_km"]),
-                "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
-            }
+    if algo in ["QUBO", "ALL"]:
+        t0 = time.perf_counter()
+        single_trip = [{"id": 0, "origin": orig, "dest": dest}]
+        qubo_res = run_qubo(net_snapshot, single_trip, max_steps=30, seed=req.seed)
+        if not qubo_res or qubo_res.get("status") != "success" or not qubo_res.get("best_routes"):
+            raise HTTPException(status_code=422, detail=f"QUBO could not find valid path from {orig} to {dest}.")
+        first_route = qubo_res["best_routes"][0]
+        results["QUBO"] = {
+            "algorithm": "QUBO",
+            "name": "Simulated Quantum Annealing (QUBO)",
+            "type": "Classical Transverse-Field Annealing",
+            "path": first_route.get("nodes", []),
+            "edges": first_route.get("link_ids", []),
+            "travelTimeMins": qubo_res["metrics"]["avg_travel_time"],
+            "distanceKm": first_route.get("distance", qubo_res["metrics"]["total_distance_km"]),
+            "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
+        }
 
-        if algo == "CGA":
-            t0 = time.perf_counter()
-            single_trip = [{"id": 0, "origin": orig, "dest": dest}]
-            cga_res = run_classical_ga(active_network, single_trip, pop_size=20, max_generations=25, seed=req.seed)
-            if not cga_res or cga_res.get("status") != "success" or not cga_res.get("best_routes"):
-                raise HTTPException(status_code=422, detail=f"Classical GA could not find valid path from {orig} to {dest}.")
-            first_route = cga_res["best_routes"][0]
-            results["CGA"] = {
-                "algorithm": "CGA",
-                "name": "Classical Genetic Algorithm",
-                "type": "Classical Evolutionary Route",
-                "path": first_route.get("nodes", []),
-                "edges": first_route.get("link_ids", []),
-                "travelTimeMins": cga_res["metrics"]["avg_travel_time"],
-                "distanceKm": first_route.get("distance", cga_res["metrics"]["total_distance_km"]),
-                "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
-            }
+    if algo == "CGA":
+        t0 = time.perf_counter()
+        single_trip = [{"id": 0, "origin": orig, "dest": dest}]
+        cga_res = run_classical_ga(net_snapshot, single_trip, pop_size=20, max_generations=25, seed=req.seed)
+        if not cga_res or cga_res.get("status") != "success" or not cga_res.get("best_routes"):
+            raise HTTPException(status_code=422, detail=f"Classical GA could not find valid path from {orig} to {dest}.")
+        first_route = cga_res["best_routes"][0]
+        results["CGA"] = {
+            "algorithm": "CGA",
+            "name": "Classical Genetic Algorithm",
+            "type": "Classical Evolutionary Route",
+            "path": first_route.get("nodes", []),
+            "edges": first_route.get("link_ids", []),
+            "travelTimeMins": cga_res["metrics"]["avg_travel_time"],
+            "distanceKm": first_route.get("distance", cga_res["metrics"]["total_distance_km"]),
+            "computeTimeMs": round((time.perf_counter() - t0) * 1000, 2)
+        }
 
     primary_key = "QGA" if "QGA" in results else list(results.keys())[0]
     return {
         "origin": orig,
         "destination": dest,
-        "network": active_network.name,
+        "network": net_snapshot.name,
         "primary_result": results.get(primary_key),
         "comparison": results,
         "weights_used": weights_dict
@@ -308,89 +343,89 @@ def run_benchmark_endpoint(req: BenchmarkRequest):
     """
     Executes comparative multi-algorithm benchmark on the same network and OD trips.
     """
-    with _state_lock:
-        if not active_network.nodes:
-            raise HTTPException(status_code=503, detail="Active traffic network is empty.")
+    net_snapshot = _snapshot_network()
+    if not net_snapshot.nodes:
+        raise HTTPException(status_code=503, detail="Active traffic network is empty.")
 
-        num_vehicles = req.num_vehicles
-        nodes = active_network.nodes
-        trips = []
-        for i in range(num_vehicles):
-            orig = nodes[(i * 3 + 1) % len(nodes)]
-            dest = nodes[(i * 3 + 7) % len(nodes)]
-            trips.append({"id": i, "origin": orig, "dest": dest})
+    num_vehicles = req.num_vehicles
+    nodes = net_snapshot.nodes
+    trips = []
+    for i in range(num_vehicles):
+        orig = nodes[(i * 3 + 1) % len(nodes)]
+        dest = nodes[(i * 3 + 7) % len(nodes)]
+        trips.append({"id": i, "origin": orig, "dest": dest})
 
-        results = []
+    results = []
 
-        t0 = time.perf_counter()
-        res_dijkstra = run_dijkstra(active_network, trips)
-        t_dijkstra = round((time.perf_counter() - t0) * 1000, 2)
-        results.append({
-            "algorithm": "DIJKSTRA",
-            "name": "Dijkstra (Greedy Shortest Path)",
-            "type": "Exact Shortest Path",
-            "isQuantumInspired": False,
-            "metrics": res_dijkstra["metrics"],
-            "runtimeMs": t_dijkstra
-        })
+    t0 = time.perf_counter()
+    res_dijkstra = run_dijkstra(net_snapshot, trips)
+    t_dijkstra = round((time.perf_counter() - t0) * 1000, 2)
+    results.append({
+        "algorithm": "DIJKSTRA",
+        "name": "Dijkstra (Greedy Shortest Path)",
+        "type": "Exact Shortest Path",
+        "isQuantumInspired": False,
+        "metrics": res_dijkstra["metrics"],
+        "runtimeMs": t_dijkstra
+    })
 
-        t0 = time.perf_counter()
-        res_cga = run_classical_ga(active_network, trips, pop_size=req.pop_size, max_generations=req.max_steps, seed=req.seed)
-        t_cga = round((time.perf_counter() - t0) * 1000, 2)
-        if not res_cga or res_cga.get("status") != "success":
-            raise HTTPException(status_code=422, detail="Classical GA benchmark failed on disconnected trips.")
-        results.append({
-            "algorithm": "CGA",
-            "name": "Classical Genetic Algorithm",
-            "type": "Classical Evolutionary (GA)",
-            "isQuantumInspired": False,
-            "metrics": res_cga["metrics"],
-            "history": res_cga.get("history", []),
-            "runtimeMs": t_cga
-        })
+    t0 = time.perf_counter()
+    res_cga = run_classical_ga(net_snapshot, trips, pop_size=req.pop_size, max_generations=req.max_steps, seed=req.seed)
+    t_cga = round((time.perf_counter() - t0) * 1000, 2)
+    if not res_cga or res_cga.get("status") != "success":
+        raise HTTPException(status_code=422, detail="Classical GA benchmark failed on disconnected trips.")
+    results.append({
+        "algorithm": "CGA",
+        "name": "Classical Genetic Algorithm",
+        "type": "Classical Evolutionary (GA)",
+        "isQuantumInspired": False,
+        "metrics": res_cga["metrics"],
+        "history": res_cga.get("history", []),
+        "runtimeMs": t_cga
+    })
 
-        t0 = time.perf_counter()
-        res_qubo = run_qubo(active_network, trips, max_steps=req.max_steps, seed=req.seed)
-        t_qubo = round((time.perf_counter() - t0) * 1000, 2)
-        if not res_qubo or res_qubo.get("status") != "success":
-            raise HTTPException(status_code=422, detail="QUBO benchmark failed on disconnected trips.")
-        results.append({
-            "algorithm": "QUBO",
-            "name": "Simulated Quantum Annealing (QUBO)",
-            "type": "Classical Transverse-Field Annealing",
-            "isQuantumInspired": True,
-            "metrics": res_qubo["metrics"],
-            "history": res_qubo.get("history", []),
-            "runtimeMs": t_qubo
-        })
+    t0 = time.perf_counter()
+    res_qubo = run_qubo(net_snapshot, trips, max_steps=req.max_steps, seed=req.seed)
+    t_qubo = round((time.perf_counter() - t0) * 1000, 2)
+    if not res_qubo or res_qubo.get("status") != "success":
+        raise HTTPException(status_code=422, detail="QUBO benchmark failed on disconnected trips.")
+    results.append({
+        "algorithm": "QUBO",
+        "name": "Simulated Quantum Annealing (QUBO)",
+        "type": "Classical Transverse-Field Annealing",
+        "isQuantumInspired": True,
+        "metrics": res_qubo["metrics"],
+        "history": res_qubo.get("history", []),
+        "runtimeMs": t_qubo
+    })
 
-        t0 = time.perf_counter()
-        res_qga = run_qga(active_network, trips, pop_size=req.pop_size, max_generations=req.max_steps, seed=req.seed)
-        t_qga = round((time.perf_counter() - t0) * 1000, 2)
-        if not res_qga or res_qga.get("status") != "success":
-            raise HTTPException(status_code=422, detail="QGA benchmark failed on disconnected trips.")
-        results.append({
-            "algorithm": "QGA",
-            "name": "Quantum-Inspired GA (QGA)",
-            "type": "Q-bit Rotation Gate Heuristic",
-            "isQuantumInspired": True,
-            "metrics": res_qga["metrics"],
-            "history": res_qga.get("history", []),
-            "runtimeMs": t_qga
-        })
+    t0 = time.perf_counter()
+    res_qga = run_qga(net_snapshot, trips, pop_size=req.pop_size, max_generations=req.max_steps, seed=req.seed)
+    t_qga = round((time.perf_counter() - t0) * 1000, 2)
+    if not res_qga or res_qga.get("status") != "success":
+        raise HTTPException(status_code=422, detail="QGA benchmark failed on disconnected trips.")
+    results.append({
+        "algorithm": "QGA",
+        "name": "Quantum-Inspired GA (QGA)",
+        "type": "Q-bit Rotation Gate Heuristic",
+        "isQuantumInspired": True,
+        "metrics": res_qga["metrics"],
+        "history": res_qga.get("history", []),
+        "runtimeMs": t_qga
+    })
 
-        base_tstt = res_dijkstra["metrics"]["tstt"] or 1.0
-        for r in results:
-            tstt = r["metrics"]["tstt"]
-            delta_pct = round(((tstt - base_tstt) / base_tstt) * 100, 1)
-            r["tsttDeltaPct"] = "Baseline" if r["algorithm"] == "DIJKSTRA" else f"{delta_pct:+.1f}%"
+    base_tstt = res_dijkstra["metrics"]["tstt"] or 1.0
+    for r in results:
+        tstt = r["metrics"]["tstt"]
+        delta_pct = round(((tstt - base_tstt) / base_tstt) * 100, 1)
+        r["tsttDeltaPct"] = "Baseline" if r["algorithm"] == "DIJKSTRA" else f"{delta_pct:+.1f}%"
 
-        return {
-            "network": active_network.name,
-            "fleet_vehicles": num_vehicles,
-            "timestamp": time.time(),
-            "results": results
-        }
+    return {
+        "network": net_snapshot.name,
+        "fleet_vehicles": num_vehicles,
+        "timestamp": time.time(),
+        "results": results
+    }
 
 
 @app.post("/incidents/toggle")
