@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  Activity, AlertTriangle, ShieldCheck, 
-  Info, MapPin, Zap, Clock 
-} from 'lucide-react';
+import { Activity, ShieldCheck, Info } from 'lucide-react';
 import RealMap from '../components/Map/RealMap';
 import TrafficConditionCard from '../components/Traffic/TrafficConditionCard';
 import { TrafficService } from '../services/traffic';
@@ -16,7 +13,7 @@ interface LiveTrafficPageProps {
 
 export default function LiveTrafficPage({
   trafficModel,
-  trafficVersion,
+  trafficVersion: _trafficVersion,
   onTrafficModelChange
 }: LiveTrafficPageProps) {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -68,7 +65,7 @@ export default function LiveTrafficPage({
   const avgSpeed = Math.round(totalSpeed / (totalEdges || 1));
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '360px 1fr', height: 'calc(100vh - 70px)', overflow: 'hidden' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '360px 1fr', height: '100%', overflow: 'hidden' }}>
       {/* Left Sidebar - Live Traffic Controls & Status */}
       <div style={{
         background: '#0f172a',

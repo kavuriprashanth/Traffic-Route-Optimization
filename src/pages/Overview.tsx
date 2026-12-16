@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   Navigation, Layers, Activity, BarChart3, Clock, 
-  ShieldAlert, Compass, Cpu, CheckCircle2, AlertCircle, ArrowRight, Sparkles 
+  Compass, CheckCircle2, AlertCircle, ArrowRight, Sparkles 
 } from 'lucide-react';
 import { PageId } from '../components/Layout/Navbar';
 import { HYDERABAD_LOCATIONS, HYDERABAD_ROAD_EDGES } from '../data/static/hyderabadGeoData';
@@ -30,7 +30,7 @@ export default function OverviewPage({ onNavigate, onOpenMathDoc }: OverviewPage
       badgeColor: '#10b981'
     },
     {
-      id: 'algorithm_comparison' as PageId,
+      id: 'route_comparison' as PageId,
       title: 'Algorithm Comparison Arena',
       desc: 'Side-by-side performance benchmarks comparing QIGA, Dijkstra, A*, and QUBO Annealing across travel time, fuel, and emissions.',
       icon: <BarChart3 size={22} className="text-purple-400" />,

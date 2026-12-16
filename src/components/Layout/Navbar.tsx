@@ -1,126 +1,215 @@
-import React from 'react';
-import { 
-  Navigation, Layers, BarChart3, BookOpen, Menu
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Navigation, Layers, BarChart3, BookOpen, Menu, X,
+  PanelRightClose, PanelRightOpen, ChevronDown, Activity,
+  ShieldAlert, Clock, Compass, Cpu, LayoutDashboard, TrendingUp
 } from 'lucide-react';
 
-export type PageId = 
+export type PageId =
   | 'route_optimization'
   | 'route_comparison'
   | 'benchmark_arena'
-  | 'math_theory';
+  | 'math_theory'
+  | 'overview'
+  | 'live_traffic'
+  | 'incidents'
+  | 'traffic_prediction'
+  | 'road_network'
+  | 'analytics'
+  | 'system_info';
 
 interface NavbarProps {
   currentPage: PageId;
   onPageChange: (page: PageId) => void;
-  onOpenMathDoc?: () => void;
   routingProvider?: string;
   apiConnected?: boolean;
+  backendConnected?: boolean;
   isRoutePlannerOpen?: boolean;
   onToggleRoutePlanner?: () => void;
 }
 
-export default function Navbar({ 
-  currentPage, 
-  onPageChange, 
-  onOpenMathDoc,
+const PRIMARY_NAV: { id: PageId; label: string; icon: React.ReactNode; title: string }[] = [
+  {
+    id: 'route_optimization',
+    label: 'Route Optimization',
+    icon: <Navigation size={14} style={{ transform: 'rotate(45deg)' }} />,
+    title: 'Interactive Route Optimization on Live Map'
+  },
+  {
+    id: 'route_comparison',
+    label: 'Route Comparison',
+    icon: <BarChart3 size={14} />,
+    title: 'Multi-Algorithm Route Comparison'
+  },
+  {
+    id: 'benchmark_arena',
+    label: 'Benchmark Arena',
+    icon: <Layers size={14} />,
+    title: 'QGA vs Classical Dijkstra & A* Benchmark Arena'
+  },
+  {
+    id: 'math_theory',
+    label: 'Math & Theory',
+    icon: <BookOpen size={14} />,
+    title: 'Quantum-Inspired Mathematical Formulations & BPR Theory'
+  }
+];
+
+const SECONDARY_NAV: { id: PageId; label: string; icon: React.ReactNode }[] = [
+  { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={14} /> },
+  { id: 'live_traffic', label: 'Live Traffic', icon: <Activity size={14} /> },
+  { id: 'incidents', label: 'Incidents', icon: <ShieldAlert size={14} /> },
+  { id: 'traffic_prediction', label: 'Traffic Prediction', icon: <Clock size={14} /> },
+  { id: 'road_network', label: 'Road Network', icon: <Compass size={14} /> },
+  { id: 'analytics', label: 'Analytics', icon: <TrendingUp size={14} /> },
+  { id: 'system_info', label: 'System Info', icon: <Cpu size={14} /> }
+];
+
+export default function Navbar({
+  currentPage,
+  onPageChange,
   routingProvider = 'Stadia Maps',
   apiConnected = true,
+  backendConnected = false,
   isRoutePlannerOpen = true,
   onToggleRoutePlanner
 }: NavbarProps) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const handleNavigate = (page: PageId) => {
+    onPageChange(page);
+    setMobileMenuOpen(false);
+    setMoreMenuOpen(false);
+  };
+
+  const isSecondaryActive = SECONDARY_NAV.some((item) => item.id === currentPage);
+
   return (
-    <header className="app-header-compact">
-      {/* 1. Left Brand Section */}
-      <div className="brand-section-compact">
-        <div className="brand-logo-gem">
-          <Navigation size={18} color="#ffffff" style={{ transform: 'rotate(45deg)' }} />
+    <header className="nav-header">
+      <div className="nav-brand">
+        <div className="nav-logo-mark" aria-hidden="true">
+          <Navigation size={16} style={{ transform: 'rotate(45deg)' }} />
         </div>
-        <div className="brand-title-group">
-          <h1 className="brand-title">
-            Quantum-Inspired Intelligent Traffic Route Optimization
-          </h1>
-          <div className="brand-subtitle-row">
-            <span className="brand-subtitle-pill">OpenStreetMap & QGA Pareto Navigation</span>
-            <span className="brand-subtitle-dot">•</span>
-            <span className="brand-subtitle-region">Real Hyderabad Road Network</span>
-          </div>
+        <div className="nav-brand-text">
+          <span className="nav-brand-title">Quantum Traffic Intelligence</span>
+          <span className="nav-brand-sub">QGA Pareto Navigation · Hyderabad &amp; India Network</span>
         </div>
       </div>
 
-      {/* 2. Center/Right Navigation Tabs & Status Strip */}
-      <div className="header-nav-group">
-        <div className="header-tabs">
+      <nav className="nav-links" aria-label="Primary navigation">
+        {PRIMARY_NAV.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`nav-link-btn ${currentPage === item.id ? 'active' : ''}`}
+            onClick={() => handleNavigate(item.id)}
+            title={item.title}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+
+        <div className="nav-more-wrap" ref={moreMenuRef}>
           <button
             type="button"
-            className={`header-tab-btn ${currentPage === 'route_optimization' ? 'active' : ''}`}
-            onClick={() => onPageChange('route_optimization')}
-            title="Interactive Route Optimization on Live Map"
+            className={`nav-link-btn ${isSecondaryActive ? 'active' : ''}`}
+            onClick={() => setMoreMenuOpen((prev) => !prev)}
+            aria-expanded={moreMenuOpen}
+            title="Traffic, Analytics, Network & System Views"
           >
-            <Navigation size={14} style={{ transform: 'rotate(45deg)' }} />
-            <span>Route Optimization</span>
+            <span>Modules</span>
+            <ChevronDown size={13} />
           </button>
 
-          <button
-            type="button"
-            className={`header-tab-btn ${currentPage === 'route_comparison' ? 'active' : ''}`}
-            onClick={() => onPageChange('route_comparison')}
-            title="Comprehensive Multi-Algorithm Route Comparison"
-          >
-            <BarChart3 size={14} />
-            <span>Route Comparison</span>
-          </button>
+          {moreMenuOpen && (
+            <div className="nav-more-popover" role="menu">
+              {SECONDARY_NAV.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  className={`nav-link-btn ${currentPage === item.id ? 'active' : ''}`}
+                  style={{ width: '100%', justifyContent: 'flex-start' }}
+                  onClick={() => handleNavigate(item.id)}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </nav>
 
-          <button
-            type="button"
-            className={`header-tab-btn ${currentPage === 'benchmark_arena' ? 'active' : ''}`}
-            onClick={() => onPageChange('benchmark_arena')}
-            title="QGA vs Classical Dijkstra & A* Benchmark Arena"
-          >
-            <Layers size={14} />
-            <span>Benchmark Arena</span>
-          </button>
+      <div className="nav-right">
+        <div
+          className="nav-status-pill"
+          title={`Map & Routing: ${routingProvider} (${apiConnected ? 'Connected' : 'Offline'}) · Python Engine: ${backendConnected ? 'Online' : 'Offline'}`}
+        >
+          <span className={`nav-status-dot ${apiConnected ? 'online' : 'offline'}`} />
+          <span className="nav-status-text">
+            {routingProvider}
+            {backendConnected ? ' · API Online' : ''}
+          </span>
+        </div>
 
+        {onToggleRoutePlanner && (
           <button
             type="button"
-            className={`header-tab-btn ${currentPage === 'math_theory' ? 'active' : ''}`}
             onClick={() => {
-              if (onOpenMathDoc) onOpenMathDoc();
-              else onPageChange('math_theory');
+              if (currentPage !== 'route_optimization') {
+                onPageChange('route_optimization');
+              }
+              onToggleRoutePlanner();
             }}
-            title="Quantum-Inspired Mathematical Formulations & BPR Theory"
+            className={`nav-icon-btn ${currentPage === 'route_optimization' && isRoutePlannerOpen ? 'active' : ''}`}
+            title={isRoutePlannerOpen ? 'Collapse Route Panel' : 'Expand Route Panel'}
+            aria-label="Toggle Recommended Route Panel"
           >
-            <BookOpen size={14} />
-            <span>Math & Theory</span>
+            {isRoutePlannerOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
           </button>
-        </div>
+        )}
 
-        {/* Provider Status Pill */}
-        <div className="provider-status-pill" title="Routing Engine Connection Status">
-          <span className={`status-dot ${apiConnected ? 'online' : 'offline'}`} />
-          <div className="status-text-stack">
-            <span className="status-name">{routingProvider}</span>
-            <span className="status-state">{apiConnected ? 'Connected' : 'Offline'}</span>
-          </div>
-        </div>
-
-        {/* Menu Button - Toggles Recommended Route Panel */}
         <button
           type="button"
-          onClick={() => {
-            if (currentPage !== 'route_optimization') {
-              onPageChange('route_optimization');
-            }
-            if (onToggleRoutePlanner) {
-              onToggleRoutePlanner();
-            }
-          }}
-          className={`hamburger-toggle-btn ${isRoutePlannerOpen ? 'active' : ''}`}
-          title={isRoutePlannerOpen ? "Hide Recommended Route Panel (Full Map View)" : "Show Recommended Route Panel"}
-          aria-label="Toggle Recommended Route Panel"
+          className="nav-icon-btn nav-mobile-menu-btn"
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+          aria-label="Toggle Navigation Menu"
+          aria-expanded={mobileMenuOpen}
         >
-          <Menu size={18} />
+          {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
         </button>
       </div>
+
+      {mobileMenuOpen && (
+        <div className="nav-mobile-drawer" role="menu">
+          {[...PRIMARY_NAV, ...SECONDARY_NAV].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              className={`nav-link-btn ${currentPage === item.id ? 'active' : ''}`}
+              onClick={() => handleNavigate(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </header>
   );
 }

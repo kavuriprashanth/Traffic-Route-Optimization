@@ -1,20 +1,24 @@
 """
 A* (A-Star) heuristic search algorithm.
-Finds the optimal path between start_node and end_node using admissible heuristics.
+Finds the minimum-cost path between start_node and end_node using an admissible heuristic.
 """
 import math
 import heapq
-from typing import Dict, Any, List, Optional, Callable, Union
+from typing import Dict, Any, List, Optional, Callable, Set, Tuple, Union
+
 
 def _haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    R = 6371.0  # Earth radius in kilometers
+    R = 6371.0
     d_lat = math.radians(lat2 - lat1)
     d_lon = math.radians(lon2 - lon1)
-    a = (math.sin(d_lat / 2.0) ** 2 +
-         math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
-         math.sin(d_lon / 2.0) ** 2)
+    a = (
+        math.sin(d_lat / 2.0) ** 2
+        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(d_lon / 2.0) ** 2
+    )
+    a = min(1.0, max(0.0, a))
     c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
     return R * c
+
 
 def astar_shortest_path(
     graph: Any,
@@ -25,14 +29,123 @@ def astar_shortest_path(
 ) -> Dict[str, Any]:
     """
     Computes heuristic-guided shortest path between start_node and end_node.
-    
-    Args:
-        graph: RoadGraph or TrafficNetwork instance.
-        start_node: Origin node.
-        end_node: Destination node.
-        weight_key: Edge weight property ('base_t0', 'distance', etc.).
-        heuristic_fn: Optional custom heuristic h(u, target) -> float.
+    Validates non-negative weights and keeps built-in heuristics unit-consistent and admissible.
     """
+    adj: Dict[Any, List[Dict[str, Any]]] = {}
+    nodes: Set[Any] = set()
+    node_coords: Dict[Any, Tuple[float, float]] = {}
+
+    if hasattr(graph, "adj") and isinstance(graph.adj, dict):
+        if hasattr(graph, "nodes") and isinstance(graph.nodes, dict):
+            nodes.update(graph.nodes.keys())
+            for nid, nd in graph.nodes.items():
+                if "lat" in nd and "lng" in nd:
+                    node_coords[nid] = (float(nd["lat"]), float(nd["lng"]))
+        for u, edge_list in graph.adj.items():
+            nodes.add(u)
+            adj[u] = []
+            for e in edge_list:
+                v = e["to"]
+                nodes.add(v)
+                cost = float(e.get(weight_key, e.get("base_t0", e.get("distance", 1.0))))
+                if cost < 0:
+                    return {
+                        "algorithm": "A*",
+                        "path": [],
+                        "edges": [],
+                        "cost": float("inf"),
+                        "distance": 0.0,
+                        "status": "invalid_negative_weight"
+                    }
+                adj[u].append({
+                    "to": v,
+                    "id": e.get("id", f"{u}-{v}"),
+                    "cost": cost,
+                    "distance": float(e.get("distance", 1.0)),
+                    "edge": e
+                })
+    elif hasattr(graph, "links"):
+        if hasattr(graph, "nodes") and isinstance(graph.nodes, list):
+            nodes.update(graph.nodes)
+        for lnk in graph.links:
+            u, v = lnk["from"], lnk["to"]
+            nodes.add(u)
+            nodes.add(v)
+            adj.setdefault(u, [])
+            if weight_key == "effective_t0" and hasattr(graph, "get_effective_edge_t0"):
+                cost = float(graph.get_effective_edge_t0(lnk))
+            else:
+                cost = float(lnk.get(weight_key, lnk.get("t0", lnk.get("distance", 1.0))))
+            if cost < 0:
+                return {
+                    "algorithm": "A*",
+                    "path": [],
+                    "edges": [],
+                    "cost": float("inf"),
+                    "distance": 0.0,
+                    "status": "invalid_negative_weight"
+                }
+            adj[u].append({
+                "to": v,
+                "id": lnk["id"],
+                "cost": cost,
+                "distance": float(lnk.get("distance", round(float(lnk.get("t0", 1.0)) * 0.8, 2))),
+                "edge": lnk
+            })
+    elif isinstance(graph, dict):
+        for u, edge_list in graph.items():
+            nodes.add(u)
+            adj[u] = []
+            for e in edge_list:
+                v = e["to"]
+                nodes.add(v)
+                cost = float(e.get("cost", e.get(weight_key, 1.0)))
+                if cost < 0:
+                    return {
+                        "algorithm": "A*",
+                        "path": [],
+                        "edges": [],
+                        "cost": float("inf"),
+                        "distance": 0.0,
+                        "status": "invalid_negative_weight"
+                    }
+                adj[u].append({
+                    "to": v,
+                    "id": e.get("id", f"{u}-{v}"),
+                    "cost": cost,
+                    "distance": float(e.get("distance", 1.0)),
+                    "edge": e
+                })
+    else:
+        return {
+            "algorithm": "A*",
+            "path": [],
+            "edges": [],
+            "cost": float("inf"),
+            "distance": 0.0,
+            "status": "unsupported_graph_type"
+        }
+
+    if not nodes:
+        return {
+            "algorithm": "A*",
+            "path": [],
+            "edges": [],
+            "cost": float("inf"),
+            "distance": 0.0,
+            "status": "empty_graph"
+        }
+
+    if start_node not in nodes or end_node not in nodes:
+        return {
+            "algorithm": "A*",
+            "path": [],
+            "edges": [],
+            "cost": float("inf"),
+            "distance": 0.0,
+            "status": "invalid_node"
+        }
+
     if start_node == end_node:
         return {
             "algorithm": "A*",
@@ -43,61 +156,28 @@ def astar_shortest_path(
             "status": "success"
         }
 
-    # Extract adjacency representation and node coordinates
-    adj: Dict[Any, List[Dict[str, Any]]] = {}
-    node_coords: Dict[Any, tuple] = {}
-
-    if hasattr(graph, "adj") and isinstance(graph.adj, dict):
-        for u, edge_list in graph.adj.items():
-            adj[u] = []
-            for e in edge_list:
-                cost = e.get(weight_key, e.get("base_t0", e.get("distance", 1.0)))
-                adj[u].append({
-                    "to": e["to"],
-                    "id": e.get("id", f"{u}-{e['to']}"),
-                    "cost": float(cost),
-                    "distance": float(e.get("distance", 1.0)),
-                    "edge": e
-                })
-        if hasattr(graph, "nodes") and isinstance(graph.nodes, dict):
-            for nid, nd in graph.nodes.items():
-                if "lat" in nd and "lng" in nd:
-                    node_coords[nid] = (nd["lat"], nd["lng"])
-    elif hasattr(graph, "links"):
-        for lnk in graph.links:
-            u, v = lnk["from"], lnk["to"]
-            if u not in adj:
-                adj[u] = []
-            cost = lnk.get(weight_key, lnk.get("t0", lnk.get("distance", 1.0)))
-            adj[u].append({
-                "to": v,
-                "id": lnk["id"],
-                "cost": float(cost),
-                "distance": float(lnk.get("distance", lnk.get("t0", 1.0))),
-                "edge": lnk
-            })
-    elif isinstance(graph, dict):
-        adj = graph
-
-    # Fallback default heuristic based on spatial coordinates or 0.0
-    def default_heuristic(u, v):
+    def default_heuristic(u: Any, v: Any) -> float:
         if heuristic_fn:
-            return heuristic_fn(u, v)
+            return max(0.0, float(heuristic_fn(u, v)))
         if u in node_coords and v in node_coords:
             lat1, lng1 = node_coords[u]
             lat2, lng2 = node_coords[v]
             dist_km = _haversine_distance(lat1, lng1, lat2, lng2)
-            # Admissible time heuristic (assumes max highway speed 100 km/h -> minutes)
-            return (dist_km / 100.0) * 60.0
+            if weight_key == "distance":
+                return dist_km
+            if weight_key in ("base_t0", "t0", "effective_t0"):
+                # Admissible lower bound assuming max free-flow corridor speed <= 120 km/h
+                return (dist_km / 120.0) * 60.0
         return 0.0
 
-    # Priority queue stores (f_score, g_score, current_node, path_nodes, path_edges, total_dist)
     h_start = default_heuristic(start_node, end_node)
-    pq = [(h_start, 0.0, start_node, [start_node], [], 0.0)]
-    best_g = {start_node: 0.0}
+    pq: List[Tuple[float, float, Union[str, int], List[Any], List[str], float]] = [
+        (h_start, 0.0, start_node, [start_node], [], 0.0)
+    ]
+    best_g: Dict[Any, float] = {start_node: 0.0}
 
     while pq:
-        f_score, g_score, curr_node, path_nodes, path_edges, total_dist = heapq.heappop(pq)
+        _f_score, g_score, curr_node, path_nodes, path_edges, total_dist = heapq.heappop(pq)
 
         if g_score > best_g.get(curr_node, float("inf")):
             continue
@@ -126,7 +206,7 @@ def astar_shortest_path(
                     next_node,
                     path_nodes + [next_node],
                     path_edges + [neighbor["id"]],
-                    total_dist + neighbor.get("distance", 1.0)
+                    total_dist + neighbor.get("distance", 0.0)
                 ))
 
     return {

@@ -1,7 +1,6 @@
 import React from 'react';
 import { 
-  Cpu, Server, Database, Globe, Layers, 
-  Terminal, ShieldCheck, FileText, ExternalLink, Code 
+  Cpu, Layers, Server
 } from 'lucide-react';
 
 export default function SystemInformationPage() {
@@ -22,10 +21,10 @@ export default function SystemInformationPage() {
       color: '#10b981',
       items: [
         { name: 'FastAPI', desc: 'Asynchronous REST API endpoints for route solving and predictions' },
-        { name: 'NetworkX', desc: 'Graph theory structures and shortest-path heuristic algorithms' },
-        { name: 'OSMnx', desc: 'OpenStreetMap road network retrieval and graph topology simplification' },
-        { name: 'Scikit-learn', desc: 'Machine learning regression models for link travel time forecasting' },
-        { name: 'NumPy / SciPy', desc: 'Vectorized QIGA rotation gate and probabilistic calculations' }
+        { name: 'Pydantic', desc: 'Typed request/response schema validation' },
+        { name: 'Uvicorn', desc: 'ASGI server running the Python optimization engine' },
+        { name: 'QIGA / QUBO / A* / Dijkstra', desc: 'Pure-Python traffic assignment and Pareto solvers' },
+        { name: 'BPR & Traffic Simulator', desc: 'Link latency, diurnal peak scaling, and incident modeling' }
       ]
     },
     {
@@ -41,11 +40,12 @@ export default function SystemInformationPage() {
   ];
 
   const endpoints = [
-    { method: 'POST', path: '/api/route', desc: 'Solves multi-objective route via QIGA, A*, or Dijkstra with BPR penalty' },
-    { method: 'GET', path: '/api/traffic/conditions', desc: 'Returns real-time simulated link speeds and incident status' },
-    { method: 'POST', path: '/api/traffic/incident', desc: 'Injects or removes a road hazard/bottleneck on specified segment' },
-    { method: 'POST', path: '/api/ml/predict', desc: 'Predicts future link travel times using ML regression model' },
-    { method: 'POST', path: '/api/benchmark/run', desc: 'Runs academic benchmark suite across multiple road network topologies' }
+    { method: 'GET', path: '/health', desc: 'Health check and Sioux Falls benchmark network metadata' },
+    { method: 'GET', path: '/traffic/network', desc: 'Returns current simulated link flows, V/C ratios, and active incidents' },
+    { method: 'POST', path: '/routes/optimize', desc: 'Computes optimal paths via QGA, QUBO, CGA, A*, Dijkstra, or ALL' },
+    { method: 'POST', path: '/incidents/toggle', desc: 'Injects or clears capacity bottleneck incidents on a network link' },
+    { method: 'POST', path: '/ml/predict', desc: 'Estimates travel time, speed, and congestion ratio from road features' },
+    { method: 'POST', path: '/benchmark/run', desc: 'Runs multi-vehicle comparative benchmark across 4 solvers' }
   ];
 
   return (

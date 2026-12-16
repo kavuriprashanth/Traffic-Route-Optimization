@@ -8,14 +8,13 @@ from qga import run_qga
 from qubo_annealing import run_qubo
 from classical_ga import run_classical_ga, run_dijkstra
 
-def run_benchmark(num_vehicles=60):
+def run_benchmark(num_vehicles=60, seed=42):
+    network = TrafficNetwork()
     print("=" * 80)
     print("QUANTUM-INSPIRED INTELLIGENT TRAFFIC ROUTE OPTIMIZATION BENCHMARK")
-    print("Transportation Network: Sioux Falls Benchmark (24 Nodes, 76 Links)")
-    print(f"Vehicle Fleet Load: {num_vehicles} vehicles")
+    print(f"Transportation Network: {network.name} ({len(network.nodes)} Nodes, {len(network.links)} Links)")
+    print(f"Vehicle Fleet Load: {num_vehicles} vehicles (seed={seed})")
     print("=" * 80)
-
-    network = TrafficNetwork()
 
     # Generate synthetic OD trips across the network
     nodes = network.nodes
@@ -34,21 +33,21 @@ def run_benchmark(num_vehicles=60):
     results.append(("Dijkstra (Greedy)", res_dijkstra["metrics"], t_dijkstra, False))
 
     # 2. Classical GA
-    t0 = time.time()
-    res_cga = run_classical_ga(network, trips, pop_size=20, max_generations=25)
-    t_cga = (time.time() - t0) * 1000
+    t0 = time.perf_counter()
+    res_cga = run_classical_ga(network, trips, pop_size=20, max_generations=25, seed=seed)
+    t_cga = (time.perf_counter() - t0) * 1000
     results.append(("Classical GA", res_cga["metrics"], t_cga, False))
 
     # 3. Simulated Quantum Annealing (QUBO)
-    t0 = time.time()
-    res_qubo = run_qubo(network, trips, max_steps=35)
-    t_qubo = (time.time() - t0) * 1000
+    t0 = time.perf_counter()
+    res_qubo = run_qubo(network, trips, max_steps=35, seed=seed)
+    t_qubo = (time.perf_counter() - t0) * 1000
     results.append(("Simulated Quantum Anneal (QUBO)", res_qubo["metrics"], t_qubo, True))
 
     # 4. Quantum-Inspired GA (QGA)
-    t0 = time.time()
-    res_qga = run_qga(network, trips, pop_size=20, max_generations=25)
-    t_qga = (time.time() - t0) * 1000
+    t0 = time.perf_counter()
+    res_qga = run_qga(network, trips, pop_size=20, max_generations=25, seed=seed)
+    t_qga = (time.perf_counter() - t0) * 1000
     results.append(("Quantum-Inspired GA (QGA)", res_qga["metrics"], t_qga, True))
 
     # Print Formatted Comparison Table
@@ -66,9 +65,8 @@ def run_benchmark(num_vehicles=60):
         print(row)
 
     print("-" * 92)
-    print("CONCLUSION:")
-    print("Quantum-inspired mechanisms (Q-bit superposition in QGA and transverse tunneling in QUBO)")
-    print("dramatically prevent severe traffic jams, driving the network to optimal equilibrium!")
+    best_name, best_metrics, _, _ = min(results, key=lambda item: item[1]["tstt"])
+    print(f"SUMMARY: Lowest measured TSTT = {best_metrics['tstt']} min ({best_name}) vs Dijkstra baseline = {base_tstt} min.")
     print("=" * 80)
 
 if __name__ == "__main__":

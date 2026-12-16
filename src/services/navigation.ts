@@ -1,6 +1,4 @@
 import { haversineDistance } from './geocoding';
-import { NavigationManeuver, RouteResult } from '../models/route';
-import { GpsPosition } from '../hooks/useGpsTracker';
 
 /**
  * Computes direct distance between two points in meters.

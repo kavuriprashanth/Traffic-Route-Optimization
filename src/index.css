@@ -4,50 +4,50 @@
    ========================================================================== */
 
 :root {
-  --bg-main: #060913;
-  --bg-surface: #0c1222;
-  --bg-surface-elevated: #111a30;
-  --bg-glass: rgba(14, 22, 41, 0.72);
-  --bg-glass-card: rgba(18, 28, 51, 0.65);
-  --bg-glass-hover: rgba(28, 43, 75, 0.8);
+  --bg-main: #07111F;
+  --bg-surface: #0C1929;
+  --bg-surface-elevated: #112238;
+  --bg-glass: rgba(12, 25, 41, 0.82);
+  --bg-glass-card: rgba(12, 25, 41, 0.72);
+  --bg-glass-hover: rgba(19, 38, 62, 0.9);
 
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-glow: rgba(6, 182, 212, 0.3);
-  --border-quantum: rgba(168, 85, 247, 0.3);
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-glow: rgba(0, 217, 255, 0.32);
+  --border-quantum: rgba(146, 112, 255, 0.32);
 
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --text-accent: #38bdf8;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --text-accent: #00D9FF;
 
-  /* Algorithm Accents */
-  --qga-cyan: #06b6d4;
-  --qga-glow: rgba(6, 182, 212, 0.45);
-  --qubo-purple: #a855f7;
-  --qubo-glow: rgba(168, 85, 247, 0.45);
-  --cga-emerald: #10b981;
-  --cga-glow: rgba(16, 185, 129, 0.45);
-  --dijkstra-amber: #f59e0b;
-  --dijkstra-glow: rgba(245, 158, 11, 0.45);
+  /* Algorithm & Semantic Accents */
+  --qga-cyan: #00D9FF;
+  --qga-glow: rgba(0, 217, 255, 0.24);
+  --qubo-purple: #9270FF;
+  --qubo-glow: rgba(146, 112, 255, 0.24);
+  --cga-emerald: #18C98B;
+  --cga-glow: rgba(24, 201, 139, 0.24);
+  --dijkstra-amber: #FFB547;
+  --dijkstra-glow: rgba(255, 181, 71, 0.24);
 
-  --danger: #ef4444;
-  --warning: #f59e0b;
-  --success: #10b981;
-  --info: #0284c7;
+  --danger: #FF5263;
+  --warning: #FFB547;
+  --success: #18C98B;
+  --info: #00D9FF;
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-heading: 'Outfit', sans-serif;
+  --font-heading: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --shadow-glow: 0 0 20px rgba(6, 182, 212, 0.25);
-  --shadow-purple-glow: 0 0 20px rgba(168, 85, 247, 0.25);
+  --shadow-sm: 0 2px 8px rgba(3, 8, 16, 0.36);
+  --shadow-md: 0 10px 28px rgba(3, 8, 16, 0.48);
+  --shadow-glow: 0 6px 20px rgba(0, 217, 255, 0.14);
+  --shadow-purple-glow: 0 6px 20px rgba(146, 112, 255, 0.14);
 
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
   --radius-full: 9999px;
 }
 
@@ -59,11 +59,10 @@
 
 body {
   background-color: var(--bg-main);
-  background-image: 
-    radial-gradient(circle at 15% 15%, rgba(6, 182, 212, 0.08) 0%, transparent 40%),
-    radial-gradient(circle at 85% 25%, rgba(168, 85, 247, 0.08) 0%, transparent 45%),
-    radial-gradient(circle at 50% 85%, rgba(16, 185, 129, 0.05) 0%, transparent 50%),
-    linear-gradient(180deg, #060913 0%, #090f1d 100%);
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(0, 217, 255, 0.05) 0%, transparent 38%),
+    radial-gradient(circle at 88% 15%, rgba(146, 112, 255, 0.05) 0%, transparent 40%),
+    linear-gradient(180deg, #07111F 0%, #091526 100%);
   background-attachment: fixed;
   color: var(--text-primary);
   font-family: var(--font-sans);

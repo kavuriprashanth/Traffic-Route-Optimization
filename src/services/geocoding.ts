@@ -11,7 +11,6 @@
  */
 import { GeographicLocation } from '../models/road';
 import { ALL_INDIA_LOCATIONS, isWithinIndia } from '../data/static/indiaGeoData';
-import { HYDERABAD_LOCATIONS } from '../data/static/hyderabadGeoData';
 
 // In-memory cache to prevent redundant requests and comply with provider rate limits
 const geocodeCache = new Map<string, GeocodeResponse>();
@@ -228,7 +227,7 @@ export async function geocodeLocation(query: string): Promise<GeocodeResponse> {
       }
     }
   } catch (err) {
-    // Photon network error or timeout - proceed to Nominatim fallback
+    console.warn('Photon geocoding unavailable, falling back to Nominatim:', err);
   }
 
   // 4. Remote Geocoding Tier B: OpenStreetMap Nominatim API (with countrycodes=in)
@@ -286,7 +285,7 @@ export async function geocodeLocation(query: string): Promise<GeocodeResponse> {
       }
     }
   } catch (err) {
-    // Nominatim network error or timeout
+    console.warn('Nominatim geocoding unavailable, falling back to static catalog:', err);
   }
 
   // 5. Fallback fuzzy token search across all Indian hubs

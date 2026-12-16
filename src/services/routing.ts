@@ -7,7 +7,6 @@
  */
 import { GeographicLocation, RoadEdge } from '../models/road';
 import { 
-  CandidatePath, 
   RouteResult, 
   VehicleMode, 
   VehicleModeConfig, 
@@ -156,7 +155,7 @@ export function decodePolyline6(str: string): [number, number][] {
 /**
  * Determines a standardized turn direction modifier from maneuver instruction or text.
  */
-function deriveManeuverModifier(instruction: string, type?: number | string): string {
+function deriveManeuverModifier(instruction: string): string {
   const text = (instruction || '').toLowerCase();
   if (text.includes('u-turn') || text.includes('sharp')) return 'u-turn';
   if (text.includes('slight right') || text.includes('bear right') || text.includes('keep right')) return 'slight right';
@@ -193,7 +192,7 @@ function parseValhallaManeuvers(
       instruction,
       verbalInstruction: m.verbal_post_transition_instruction || m.verbal_succinct_transition_instruction,
       type: m.type ?? idx,
-      modifier: deriveManeuverModifier(instruction, m.type),
+      modifier: deriveManeuverModifier(instruction),
       streetName,
       distanceMeters: Math.round((m.length || 0) * 1000),
       durationSeconds: Math.round(m.time || 0),
@@ -330,7 +329,7 @@ async function fetchStadiaValhallaRoutes(
   const apiKey =
     (import.meta as any).env?.VITE_STADIA_API_KEY ||
     (import.meta as any).env?.STADIA_API_KEY ||
-    'f1416dfd-b87a-4857-81a6-5e4df966ff09';
+    '';
   const endpoint = apiKey ? `${STADIA_ROUTING_ENDPOINT}?api_key=${encodeURIComponent(apiKey)}` : STADIA_ROUTING_ENDPOINT;
 
   try {
@@ -366,23 +365,9 @@ async function fetchStadiaValhallaRoutes(
     return results;
   } catch (err) {
     clearTimeout(timeoutId);
+    console.warn('Stadia Valhalla route request failed:', err);
     return [];
   }
-}
-
-/**
- * Single-route wrapper for backward compatibility.
- */
-async function fetchStadiaValhallaRoute(
-  startLng: number,
-  startLat: number,
-  endLng: number,
-  endLat: number,
-  vehicleMode: VehicleMode,
-  viaPoint?: { lat: number; lng: number }
-): Promise<{ coords: [number, number][]; distanceMeters: number; durationSeconds: number; maneuvers: NavigationManeuver[] } | null> {
-  const routes = await fetchStadiaValhallaRoutes(startLng, startLat, endLng, endLat, vehicleMode, viaPoint);
-  return routes.length > 0 ? routes[0] : null;
 }
 
 /**
@@ -421,7 +406,7 @@ function parseOSRMSteps(
       instruction,
       verbalInstruction: `In ${Math.round(s.distance)} meters, ${instruction}`,
       type: mType,
-      modifier: deriveManeuverModifier(instruction, mType),
+      modifier: deriveManeuverModifier(instruction),
       streetName: s.name || undefined,
       distanceMeters: Math.round(s.distance || 0),
       durationSeconds: Math.round(s.duration || 0),
@@ -562,7 +547,9 @@ export async function generateRealRoadCandidates(
             });
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Stadia shortest corridor query failed:', err);
+      }
     }
   } catch (stadiaErr) {
     console.warn('Stadia Valhalla routing notice:', stadiaErr);
@@ -640,7 +627,9 @@ export async function generateRealRoadCandidates(
             if (candidateList.length >= 4) break;
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        console.warn(`Stadia corridor query via ${corridor.name} failed:`, err);
+      }
     }
   }
 
@@ -721,7 +710,9 @@ function evaluateCandidateMetrics(
     baseVc = 0.80;
   }
 
-  let vcRatio = baseVc * periodInfo.factor * config.congestionFactor;
+  let vcRatio =
+    (baseVc * periodInfo.factor * trafficService.rushHourMultiplier * config.congestionFactor) /
+    Math.max(0.5, trafficService.weatherFactor);
   if (incidentDisruption) {
     vcRatio = Math.max(vcRatio * 1.5, 1.25);
   }
@@ -852,6 +843,7 @@ export function solveQGAParetoOnRoadCandidates(
   const numPaths = evaluatedCandidates.length;
   if (numPaths === 1) {
     const single = evaluatedCandidates[0];
+    const singleScore = Math.max(0.4, Math.min(0.98, Math.round((1.0 - 0.25 * Math.min(1.5, single.metrics.vcRatio)) * 100) / 100));
     return {
       algorithm: 'QGA',
       algorithmName: 'Quantum-Inspired GA (QGA)',
@@ -868,7 +860,8 @@ export function solveQGAParetoOnRoadCandidates(
       severeBottlenecks: single.metrics.isIncident ? 1 : 0,
       trafficLabel: single.metrics.trafficLabel,
       trafficBadgeColor: single.metrics.trafficBadgeColor,
-      optimizationCost: 1.0,
+      optimizationCost: Math.round(single.metrics.actualTravelTimeMins * 10) / 10,
+      optimizationScore: singleScore,
       qubitPhase: 0.79,
       weightsUsed: { timeWeight, congestionWeight, distanceWeight, fuelWeight, emissionsWeight },
       vehicleMode,
@@ -1004,7 +997,8 @@ function computeArrivalClockTime(departureTimeStr?: string, durationMins: number
     const depDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0);
     const arrDate = new Date(depDate.getTime() + Math.max(0, Math.round(durationMins)) * 60 * 1000);
     return arrDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-  } catch (_) {
+  } catch (err) {
+    console.warn('Departure clock parsing fallback:', err);
     return new Date(Date.now() + Math.max(0, Math.round(durationMins)) * 60 * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
   }
 }
@@ -1490,8 +1484,8 @@ export async function calculateAuthoritativeRoadRoutes(
 
   // Calculate CO2 reduction vs worst candidate
   const maxCo2 = Math.max(...evaluatedCandidates.map(c => c.metrics.co2Kg));
-  const qgaCo2Red = maxCo2 > 0 ? Math.round(((maxCo2 - qgaRoute.co2Kg) / maxCo2) * 1000) / 10 : 17.2;
-  qgaRoute.co2ReductionPercent = qgaCo2Red > 0 ? qgaCo2Red : 17.2;
+  const qgaCo2Red = maxCo2 > 0 ? Math.round(((maxCo2 - qgaRoute.co2Kg) / maxCo2) * 1000) / 10 : 0;
+  qgaRoute.co2ReductionPercent = Math.max(0, qgaCo2Red);
 
   // The 4 distinct alternatives presented to the user
   const alternativeRoutes: RouteResult[] = [
@@ -1506,40 +1500,4 @@ export async function calculateAuthoritativeRoadRoutes(
     alternativeRoutes,
     isSingleRouteLimited
   };
-}
-
-// ---------------------------------------------------------------------------
-// Backward-compatible adapters for existing views (BenchmarkArena / Legacy Graph)
-// ---------------------------------------------------------------------------
-export function findGraphCandidatePaths(startNodeId: string, endNodeId: string, maxPaths: number = 8): CandidatePath[] {
-  return [];
-}
-
-export function computeRouteMetrics(pathObj: CandidatePath, trafficService: TrafficService) {
-  return {
-    edges: pathObj.edges || [],
-    nodes: pathObj.nodes || [],
-    polylineCoords: [],
-    distanceKm: 0,
-    travelTimeMins: 0,
-    delayMins: 0,
-    fuelLitres: 0,
-    co2Kg: 0,
-    maxVcRatio: 0.5,
-    severeBottlenecks: 0,
-    trafficLabel: 'Low Traffic',
-    trafficBadgeColor: '#22c55e'
-  };
-}
-
-export function solveDijkstraRoute(_candidatePaths: CandidatePath[], _trafficService: TrafficService): RouteResult | null {
-  return null;
-}
-
-export function solveAStarRoute(_candidatePaths: CandidatePath[], _trafficService: TrafficService, _targetLoc?: { lat: number; lng: number }): RouteResult | null {
-  return null;
-}
-
-export function solveQGARoute(_candidatePaths: CandidatePath[], _trafficService: TrafficService, _weights: OptimizationWeights): RouteResult | null {
-  return null;
 }

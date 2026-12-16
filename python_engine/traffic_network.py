@@ -1,20 +1,23 @@
 """
-Traffic Network Model & BPR Latency Engine in Python
+Traffic Network Model & BPR Latency Engine in Python.
+Implements the Sioux Falls 24-node benchmark network, incident/weather capacity scaling,
+valid loop-free candidate path enumeration, and BPR assignment evaluation.
 """
 import math
-import copy
+from typing import Dict, Any, List, Optional
+
 
 class TrafficNetwork:
-    def __init__(self, name="Sioux Falls Benchmark"):
+    def __init__(self, name: str = "Sioux Falls Benchmark"):
         self.name = name
         self.alpha = 0.15
         self.beta = 4.0
         self.weather_factor = 1.0
-        self.incidents = {}  # link_id -> capacity_multiplier
+        self.incidents: Dict[str, float] = {}  # link_id -> capacity_multiplier
 
-        # Sioux Falls canonical 24-node network
-        self.nodes = list(range(1, 25))
-        self.links = [
+        # Sioux Falls canonical 24-node benchmark network (68 directed links)
+        self.nodes: List[int] = list(range(1, 25))
+        raw_links = [
             {"id": "1-2", "from": 1, "to": 2, "t0": 6, "capacity": 50},
             {"id": "2-1", "from": 2, "to": 1, "t0": 6, "capacity": 50},
             {"id": "1-3", "from": 1, "to": 3, "t0": 4, "capacity": 45},
@@ -84,59 +87,110 @@ class TrafficNetwork:
             {"id": "23-24", "from": 23, "to": 24, "t0": 3, "capacity": 50},
             {"id": "24-23", "from": 24, "to": 23, "t0": 3, "capacity": 50}
         ]
-        self._path_cache = {}
+        self.links: List[Dict[str, Any]] = []
+        for lnk in raw_links:
+            entry = dict(lnk)
+            # Consistent physical link length in km assuming 48 km/h arterial free-flow speed
+            entry["distance"] = round(entry["t0"] * 0.8, 2)
+            self.links.append(entry)
 
-    def get_effective_capacity(self, link):
-        cap = link["capacity"] * self.weather_factor
+        self._link_map: Dict[str, Dict[str, Any]] = {l["id"]: l for l in self.links}
+        self._adj: Dict[int, List[Dict[str, Any]]] = {}
+        for l in self.links:
+            self._adj.setdefault(l["from"], []).append(l)
+
+        self._path_cache: Dict[tuple, List[Dict[str, Any]]] = {}
+
+    def has_link(self, link_id: str) -> bool:
+        return link_id in self._link_map
+
+    def clear_cache(self) -> None:
+        self._path_cache.clear()
+
+    def get_effective_capacity(self, link: Dict[str, Any]) -> float:
+        cap = float(link["capacity"]) * max(float(self.weather_factor), 0.4)
         if link["id"] in self.incidents:
-            cap *= self.incidents[link["id"]]
+            cap *= float(self.incidents[link["id"]])
         return max(cap, 1.0)
 
-    def get_link_travel_time(self, link, volume):
+    def get_effective_edge_t0(self, link: Dict[str, Any]) -> float:
+        """Base travel time scaled when weather or incidents drastically cut capacity."""
+        t0 = float(link["t0"])
+        inc_factor = float(self.incidents.get(link["id"], 1.0))
+        weather_penalty = 1.0 / max(float(self.weather_factor), 0.4)
+        if inc_factor <= 0.0:
+            return t0 * 100.0 * weather_penalty
+        return t0 * weather_penalty * (1.0 / max(inc_factor, 0.05) if inc_factor < 1.0 else 1.0)
+
+    def get_link_travel_time(self, link: Dict[str, Any], volume: float) -> float:
         cap = self.get_effective_capacity(link)
         vc = volume / cap
-        return link["t0"] * (1.0 + self.alpha * math.pow(vc, self.beta))
+        return float(link["t0"]) * (1.0 + self.alpha * math.pow(vc, self.beta))
 
-    def find_candidate_paths(self, origin, dest, k=4):
-        key = (origin, dest)
+    def find_candidate_paths(self, origin: int, dest: int, k: int = 4) -> List[Dict[str, Any]]:
+        """
+        Enumerates up to k loop-free candidate paths ordered by free-flow travel time.
+        Returns [] when origin/dest are invalid or unreachable (never fabricates fake edges).
+        """
+        if origin not in self.nodes or dest not in self.nodes:
+            return []
+        if origin == dest:
+            return [{"nodes": [origin], "link_ids": [], "cost": 0.0, "distance": 0.0, "base_t0": 0.0}]
+
+        inc_sig = tuple(sorted(self.incidents.items()))
+        key = (origin, dest, k, round(self.weather_factor, 3), inc_sig)
         if key in self._path_cache:
             return self._path_cache[key]
 
-        paths = []
-        visited = set([origin])
+        max_depth = min(len(self.nodes), 16)
+        paths: List[Dict[str, Any]] = []
+        visited = {origin}
 
-        def dfs(curr, target, curr_path, curr_cost, depth):
-            if len(paths) >= 12 or depth > 8:
+        def dfs(curr: int, target: int, curr_path: List[int], curr_links: List[str], curr_cost: float, curr_dist: float, depth: int):
+            if len(paths) >= max(k * 4, 16) or depth > max_depth:
                 return
             if curr == target:
-                link_ids = []
-                for i in range(len(curr_path) - 1):
-                    u, v = curr_path[i], curr_path[i+1]
-                    l = next((lnk["id"] for lnk in self.links if lnk["from"] == u and lnk["to"] == v), None)
-                    if l: link_ids.push if False else link_ids.append(l)
-                paths.append({"nodes": list(curr_path), "link_ids": link_ids, "cost": curr_cost})
+                paths.append({
+                    "nodes": list(curr_path),
+                    "link_ids": list(curr_links),
+                    "cost": round(curr_cost, 3),
+                    "base_t0": round(curr_cost, 3),
+                    "distance": round(curr_dist, 2)
+                })
                 return
 
-            outbound = [l for l in self.links if l["from"] == curr and l["to"] not in visited]
+            outbound = [l for l in self._adj.get(curr, []) if l["to"] not in visited]
             outbound.sort(key=lambda x: x["t0"])
             for lnk in outbound:
                 visited.add(lnk["to"])
                 curr_path.append(lnk["to"])
-                dfs(lnk["to"], target, curr_path, curr_cost + lnk["t0"], depth + 1)
+                curr_links.append(lnk["id"])
+                dfs(
+                    lnk["to"],
+                    target,
+                    curr_path,
+                    curr_links,
+                    curr_cost + float(lnk["t0"]),
+                    curr_dist + float(lnk["distance"]),
+                    depth + 1
+                )
+                curr_links.pop()
                 curr_path.pop()
                 visited.remove(lnk["to"])
 
-        dfs(origin, dest, [origin], 0, 0)
+        dfs(origin, dest, [origin], [], 0.0, 0.0, 0)
         paths.sort(key=lambda p: p["cost"])
-        selected = paths[:max(k, 2)]
-        if not selected:
-            selected = [{"nodes": [origin, dest], "link_ids": [f"{origin}-{dest}"], "cost": 99}]
+        selected = paths[:max(k, 1)]
         self._path_cache[key] = selected
         return selected
 
-    def evaluate_assignment(self, vehicle_routes):
+    def evaluate_assignment(self, vehicle_routes: List[Optional[Dict[str, Any]]]) -> Dict[str, Any]:
         volumes = {l["id"]: 0 for l in self.links}
+        valid_routes = 0
         for r in vehicle_routes:
+            if not r or not r.get("nodes"):
+                continue
+            valid_routes += 1
             for lid in r.get("link_ids", []):
                 if lid in volumes:
                     volumes[lid] += 1
@@ -145,6 +199,7 @@ class TrafficNetwork:
         max_vc = 0.0
         severe_count = 0
         free_flow_tstt = 0.0
+        total_distance_km = 0.0
 
         for link in self.links:
             v = volumes[link["id"]]
@@ -156,18 +211,22 @@ class TrafficNetwork:
             if vc >= 1.0:
                 severe_count += 1
             tstt += v * tt
-            free_flow_tstt += v * link["t0"]
+            free_flow_tstt += v * float(link["t0"])
+            total_distance_km += v * float(link["distance"])
 
-        n_veh = max(len(vehicle_routes), 1)
+        n_veh = max(valid_routes, 1)
         avg_tt = tstt / n_veh
         delay = max(0.0, tstt - free_flow_tstt)
-        co2_kg = ((free_flow_tstt * 0.8 * 120) + (delay * 32)) / 1000.0
+        co2_kg = ((total_distance_km * 120.0) + (delay * 32.0)) / 1000.0
+        valid_pct = round((valid_routes / max(len(vehicle_routes), 1)) * 100.0, 1)
 
         return {
             "tstt": round(tstt, 1),
             "avg_travel_time": round(avg_tt, 2),
+            "total_distance_km": round(total_distance_km, 1),
             "max_vc": round(max_vc, 2),
             "severe_bottlenecks": severe_count,
             "co2_kg": round(co2_kg, 1),
-            "delay_mins": round(delay, 1)
+            "delay_mins": round(delay, 1),
+            "valid_route_pct": valid_pct
         }

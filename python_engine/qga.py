@@ -1,11 +1,20 @@
 """
-Quantum-Inspired Genetic Algorithm (QGA) in Python
+Quantum-Inspired Genetic Algorithm (QGA) for multi-vehicle network assignment in Python.
+Classical quantum-inspired evolutionary algorithm using Q-bit phase representation.
 """
 import math
 import random
-import copy
+from typing import Optional
 
-def run_qga(network, vehicle_trips, pop_size=20, max_generations=25, delta_theta_base=0.04 * math.pi):
+
+def run_qga(
+    network,
+    vehicle_trips,
+    pop_size: int = 20,
+    max_generations: int = 25,
+    delta_theta_base: float = 0.04 * math.pi,
+    seed: Optional[int] = None
+):
     num_vehicles = len(vehicle_trips)
     if num_vehicles == 0:
         return None
@@ -15,8 +24,17 @@ def run_qga(network, vehicle_trips, pop_size=20, max_generations=25, delta_theta
         for trip in vehicle_trips
     ]
 
-    # Initialize Q-bit population phase angles theta in [0, pi/2]
-    # theta = pi/4 gives equal superposition |psi> = 1/sqrt(2)|0> + 1/sqrt(2)|1>
+    if any(len(c) == 0 for c in trip_candidates):
+        return {
+            "algorithm": "QGA",
+            "name": "Quantum-Inspired Genetic Algorithm",
+            "status": "no_path_found",
+            "best_fitness": float("inf"),
+            "metrics": None,
+            "history": []
+        }
+
+    rng = random.Random(seed)
     population_angles = [
         [[math.pi / 4.0 for _ in range(len(trip_candidates[v]))] for v in range(num_vehicles)]
         for _ in range(pop_size)
@@ -25,7 +43,6 @@ def run_qga(network, vehicle_trips, pop_size=20, max_generations=25, delta_theta
     global_best_fitness = float("inf")
     global_best_routes = None
     global_best_metrics = None
-
     history = []
 
     for gen in range(max_generations):
@@ -38,7 +55,7 @@ def run_qga(network, vehicle_trips, pop_size=20, max_generations=25, delta_theta
                 probs = [math.sin(th) ** 2 for th in angles]
                 total_p = sum(probs) or 1.0
 
-                rand_val = random.random() * total_p
+                rand_val = rng.random() * total_p
                 cum = 0.0
                 chosen_idx = 0
                 for k, pr in enumerate(probs):
@@ -57,15 +74,14 @@ def run_qga(network, vehicle_trips, pop_size=20, max_generations=25, delta_theta
                 global_best_routes = routes
                 global_best_metrics = metrics
 
-        avg_fitness = sum(fitness_list) / pop_size
+        avg_fitness = sum(fitness_list) / max(pop_size, 1)
         history.append({
             "gen": gen,
             "best_fitness": round(global_best_fitness, 1),
             "avg_fitness": round(avg_fitness, 1)
         })
 
-        # Apply Quantum Rotation Gate
-        current_delta = delta_theta_base * (1.0 - 0.7 * (gen / max_generations))
+        current_delta = delta_theta_base * (1.0 - 0.7 * (gen / max(max_generations, 1)))
         for p in range(pop_size):
             for v in range(num_vehicles):
                 best_route = global_best_routes[v]
@@ -81,16 +97,17 @@ def run_qga(network, vehicle_trips, pop_size=20, max_generations=25, delta_theta
                     else:
                         theta -= current_delta
 
-                    # Quantum Dynamic Mutation
-                    if random.random() < 0.05:
-                        theta = (math.pi / 2.0) - theta + (random.random() - 0.5) * 0.1
+                    if rng.random() < 0.05:
+                        theta = (math.pi / 2.0) - theta + (rng.random() - 0.5) * 0.1
 
                     population_angles[p][v][k] = max(0.02, min(math.pi / 2.0 - 0.02, theta))
 
     return {
         "algorithm": "QGA",
         "name": "Quantum-Inspired Genetic Algorithm",
+        "status": "success",
         "best_fitness": global_best_fitness,
         "metrics": global_best_metrics,
+        "best_routes": global_best_routes,
         "history": history
     }
