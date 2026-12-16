@@ -13,6 +13,7 @@ interface AnalyticsPageProps {
 export default function AnalyticsPage({ liveRoutes = [], trafficModel }: AnalyticsPageProps) {
   const [backendData, setBackendData] = useState<BackendBenchmarkResponse | null>(null);
   const [loadingBackend, setLoadingBackend] = useState(false);
+  const [backendError, setBackendError] = useState<string | null>(null);
 
   // Compute genuine session metrics from liveRoutes when available
   const fastest = liveRoutes.find(r => r.algorithm === 'FASTEST') || liveRoutes[0];
@@ -46,17 +47,22 @@ export default function AnalyticsPage({ liveRoutes = [], trafficModel }: Analyti
     avgVc = Math.round((sumVc / Math.max(HYDERABAD_ROAD_EDGES.length, 1)) * 100) / 100;
   }
 
-  // Optional live backend Sioux Falls benchmark PoA check
-  const handleRunBackendPoA = async () => {
+  // Optional live backend Sioux Falls benchmark comparison (TSTT ratio, not true Wardrop PoA)
+  const handleRunBackendBenchmark = async () => {
     setLoadingBackend(true);
-    const res = await api.runBenchmark({ num_vehicles: 130, max_steps: 25, pop_size: 15, seed: 42 });
-    if (res) setBackendData(res);
+    setBackendError(null);
+    const res = await api.runBenchmarkSafe({ num_vehicles: 130, max_steps: 25, pop_size: 15, seed: 42 });
+    if (res.ok) {
+      setBackendData(res.data);
+    } else {
+      setBackendError(`[${res.error.kind.toUpperCase()}] ${res.error.message}`);
+    }
     setLoadingBackend(false);
   };
 
   const dijkstraBench = backendData?.results.find(r => r.algorithm === 'DIJKSTRA');
   const qgaBench = backendData?.results.find(r => r.algorithm === 'QGA');
-  const measuredPoa = (dijkstraBench && qgaBench && qgaBench.metrics.tstt > 0)
+  const tsttRatio = (dijkstraBench && qgaBench && qgaBench.metrics.tstt > 0)
     ? (dijkstraBench.metrics.tstt / qgaBench.metrics.tstt).toFixed(2)
     : null;
 
@@ -75,9 +81,9 @@ export default function AnalyticsPage({ liveRoutes = [], trafficModel }: Analyti
           </p>
         </div>
 
-        <button type="button" className="btn btn-sm btn-primary" onClick={handleRunBackendPoA} disabled={loadingBackend}>
+        <button type="button" className="btn btn-sm btn-primary" onClick={handleRunBackendBenchmark} disabled={loadingBackend}>
           <Activity size={14} />
-          <span>{loadingBackend ? 'Running 130-Vehicle Benchmark...' : 'Measure Backend PoA (130 Vehicles)'}</span>
+          <span>{loadingBackend ? 'Running 130-Vehicle Benchmark...' : 'Run Benchmark Comparison (130 Vehicles)'}</span>
         </button>
       </div>
 
@@ -130,15 +136,15 @@ export default function AnalyticsPage({ liveRoutes = [], trafficModel }: Analyti
         <div style={{ background: '#0C1929', border: '1px solid rgba(148, 163, 184, 0.14)', borderRadius: '12px', padding: '1.1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
             <span style={{ fontSize: '0.72rem', color: '#94A3B8', textTransform: 'uppercase', fontWeight: 600 }}>
-              {measuredPoa ? 'Measured PoA (Sioux Falls)' : 'Simulated Corridor Avg V/C'}
+              {tsttRatio ? 'Benchmark TSTT Ratio' : 'Simulated Corridor Avg V/C'}
             </span>
             <Scale size={17} color="#FFB547" />
           </div>
           <div className="mono" style={{ fontSize: '1.55rem', fontWeight: 700, color: '#FFB547' }}>
-            {measuredPoa ?? avgVc.toFixed(2)}
+            {tsttRatio ?? avgVc.toFixed(2)}
           </div>
           <div style={{ fontSize: '0.73rem', color: '#64748B', marginTop: '0.25rem' }}>
-            {measuredPoa
+            {tsttRatio
               ? `Dijkstra ${dijkstraBench!.metrics.tstt} vs QGA ${qgaBench!.metrics.tstt} veh-min`
               : `${HYDERABAD_ROAD_EDGES.length} Hyderabad links · ${incidentCount} incidents`}
           </div>
@@ -150,14 +156,28 @@ export default function AnalyticsPage({ liveRoutes = [], trafficModel }: Analyti
         <div style={{ background: '#0C1929', borderRadius: '12px', border: '1px solid rgba(148, 163, 184, 0.14)', padding: '1.25rem' }}>
           <h2 style={{ fontSize: '1rem', fontWeight: 600, margin: '0 0 0.5rem 0', color: '#FFB547', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Scale size={17} />
-            <span>Price of Anarchy (PoA) Equilibrium</span>
+            <span>Benchmark Total Travel Time Comparison</span>
           </h2>
           <p style={{ fontSize: '0.76rem', color: '#94A3B8', marginBottom: '0.85rem', lineHeight: 1.45 }}>
-            Wardrop&apos;s User Equilibrium (uncoordinated shortest path) vs. coordinated assignment on the Sioux Falls network.
+            Direct Total System Travel Time (TSTT) comparison on Sioux Falls between free-flow Dijkstra baseline and heuristic solvers. Note: this is a heuristic solver benchmark, not formal Wardrop Equilibrium PoA.
           </p>
           <div style={{ background: '#07111F', padding: '0.7rem', borderRadius: '8px', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', color: '#FFB547', marginBottom: '1rem', border: '1px solid rgba(148,163,184,0.12)' }}>
-            PoA = TSTT(Dijkstra Baseline) / TSTT(Coordinated Solver)
+            TSTT Ratio = TSTT(Dijkstra Baseline) / TSTT(Benchmark Solver)
           </div>
+
+          {backendError && (
+            <div style={{
+              marginBottom: '0.75rem',
+              padding: '0.6rem 0.75rem',
+              borderRadius: '8px',
+              background: 'rgba(255, 82, 99, 0.12)',
+              border: '1px solid rgba(255, 82, 99, 0.35)',
+              color: '#FCA5A5',
+              fontSize: '0.75rem'
+            }}>
+              {backendError}
+            </div>
+          )}
 
           {backendData ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', fontSize: '0.78rem' }}>
@@ -179,7 +199,7 @@ export default function AnalyticsPage({ liveRoutes = [], trafficModel }: Analyti
             </div>
           ) : (
             <div style={{ fontSize: '0.78rem', color: '#94A3B8' }}>
-              Click <strong>Measure Backend PoA</strong> above to run a live 130-vehicle benchmark against the Python FastAPI engine (`POST /benchmark/run`).
+              Click <strong>Run Benchmark Comparison</strong> above to execute a live 130-vehicle comparison against the Python FastAPI engine (`POST /benchmark/run`).
             </div>
           )}
         </div>

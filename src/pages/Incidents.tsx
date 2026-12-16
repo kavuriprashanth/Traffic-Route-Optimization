@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  ShieldAlert, AlertTriangle, Plus, Trash2, CheckCircle2, 
-  MapPin, ShieldCheck, Activity, Info 
-} from 'lucide-react';
+import { ShieldAlert, Plus, Trash2, CheckCircle2, Info } from 'lucide-react';
 import { TrafficService } from '../services/traffic';
 import { HYDERABAD_ROAD_EDGES } from '../data/static/hyderabadGeoData';
 
@@ -14,7 +11,7 @@ interface IncidentsPageProps {
 
 export default function IncidentsPage({
   trafficModel,
-  trafficVersion,
+  trafficVersion: _trafficVersion,
   onTrafficModelChange
 }: IncidentsPageProps) {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string>(HYDERABAD_ROAD_EDGES[0]?.id || '');
@@ -79,7 +76,7 @@ export default function IncidentsPage({
       }}>
         <Info size={18} style={{ flexShrink: 0 }} />
         <span>
-          <strong>Research Sandbox:</strong> Incidents injected here dynamically modify link capacities across the road graph and trigger real-time QIGA rerouting.
+          <strong>Simulation Sandbox:</strong> Incidents injected here modify simulated BPR link capacities across the Hyderabad overlay and factor into subsequent route optimizations.
         </span>
       </div>
 

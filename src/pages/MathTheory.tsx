@@ -127,7 +127,7 @@ export default function MathTheoryPage() {
             H(t) = s(t) · [ Σ Cost(p_v) + λ Σ max(0, V_e - C_e)² ] - (1 - s(t)) · Γ_0 Σ σ_x
           </div>
           <p style={{ color: '#CBD5E1', fontSize: '0.84rem', lineHeight: 1.6, marginTop: '0.75rem' }}>
-            The transverse magnetic field <strong>Γ(t)</strong> enables <strong>quantum tunneling</strong> through high-congestion barriers, escaping local minima that trap classical thermal simulated annealing.
+            The decaying transverse field factor <strong>Γ(t)</strong> in classical simulated annealing introduces barrier-escape acceptance probabilities across high-congestion local minima (classical Monte Carlo approximation; not physical quantum hardware execution).
           </p>
         </section>
 
@@ -140,10 +140,10 @@ export default function MathTheoryPage() {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#FFB547', fontWeight: 600, fontSize: '0.95rem', marginBottom: '0.6rem' }}>
               <Cpu size={17} />
-              <span>4. Price of Anarchy (PoA) &amp; Braess&apos;s Paradox</span>
+              <span>4. Benchmark Assignment &amp; Theoretical PoA Context</span>
             </div>
             <p style={{ color: '#CBD5E1', fontSize: '0.84rem', lineHeight: 1.6 }}>
-              In classical uncoordinated navigation (Dijkstra/GPS), every vehicle greedily chooses the path with lowest perceived latency. This drives the network into <strong>User Equilibrium (UE)</strong>, which is mathematically suboptimal compared to <strong>System Optimum (SO)</strong>. The ratio <em>PoA = TSTT(UE) / TSTT(SO)</em> measures the efficiency loss of selfish routing.
+              In routing theory, uncoordinated User Equilibrium (UE) and centralized System Optimum (SO) define the theoretical Price of Anarchy (<em>PoA = TSTT(UE) / TSTT(SO)</em>). Because this application evaluates single-pass greedy Dijkstra and finite-iteration heuristics rather than exact iterative Wardrop equilibrium, analytics display direct <strong>Total System Travel Time (TSTT) comparisons</strong> rather than formal PoA proofs.
             </p>
           </section>
 
@@ -155,7 +155,7 @@ export default function MathTheoryPage() {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#18C98B', fontWeight: 600, fontSize: '0.95rem', marginBottom: '0.6rem' }}>
               <Compass size={17} />
-              <span>5. Multi-Objective Pareto, Fuel &amp; Emissions</span>
+              <span>5. Weighted Multi-Objective Scoring, Fuel &amp; Emissions</span>
             </div>
             <div style={{
               background: '#07111F',

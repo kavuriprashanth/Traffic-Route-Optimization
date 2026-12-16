@@ -15,11 +15,11 @@ export default function AlgorithmComparisonPage({ liveRoutes = [] }: AlgorithmCo
   const handleRunBackendBenchmark = async () => {
     setBenchLoading(true);
     setBenchError(null);
-    const res = await api.runBenchmark({ num_vehicles: 80, max_steps: 25, pop_size: 15, seed: 42 });
-    if (res) {
-      setBackendBench(res);
+    const res = await api.runBenchmarkSafe({ num_vehicles: 80, max_steps: 25, pop_size: 15, seed: 42 });
+    if (res.ok) {
+      setBackendBench(res.data);
     } else {
-      setBenchError('Python FastAPI backend offline. Start uvicorn on port 8000 to execute live graph benchmarks.');
+      setBenchError(`[${res.error.kind.toUpperCase()}] ${res.error.message}`);
     }
     setBenchLoading(false);
   };
@@ -181,7 +181,7 @@ export default function AlgorithmComparisonPage({ liveRoutes = [] }: AlgorithmCo
                   <td style={{ padding: '0.7rem 0.5rem' }}>Weighted Fitness (Time, Congestion, Fuel, CO₂)</td>
                   <td style={{ padding: '0.7rem 0.5rem' }}>O(G × P × N)</td>
                   <td style={{ padding: '0.7rem 0.5rem', color: '#18C98B' }}>High (Flow-aware)</td>
-                  <td style={{ padding: '0.7rem 0.5rem', color: '#18C98B' }}>Scalarized Pareto</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#18C98B' }}>Weighted Multi-Objective</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #334155', color: '#F1F5F9' }}>
                   <td style={{ padding: '0.7rem 0.5rem', fontWeight: 600, color: '#38BDF8' }}>A* Heuristic</td>

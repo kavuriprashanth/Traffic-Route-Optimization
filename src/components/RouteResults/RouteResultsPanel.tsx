@@ -44,7 +44,7 @@ export default function RouteResultsPanel({
       <div className="route-panel-inner" style={{ alignItems: 'center', textAlign: 'center', padding: '2.5rem 1.25rem' }}>
         <Star size={32} className="quantum-pulse" color="#00D9FF" />
         <div style={{ fontWeight: 600, fontSize: '0.95rem', color: '#F1F5F9' }}>
-          Optimizing Pareto Routes...
+          Optimizing Weighted Multi-Objective Routes...
         </div>
         <div style={{ fontSize: '0.76rem', color: '#94A3B8', lineHeight: 1.45 }}>
           Evaluating multi-objective corridors for {VEHICLE_CONFIGS[vehicleMode].name}.
@@ -193,6 +193,21 @@ export default function RouteResultsPanel({
               {activeRoute.optimizationScore !== undefined ? `${activeRoute.optimizationScore.toFixed(2)} / 1.00` : '—'}
             </strong>
           </div>
+
+          {activeRoute.engineLimitation && (
+            <div style={{
+              marginTop: '0.2rem',
+              padding: '0.5rem 0.65rem',
+              borderRadius: '7px',
+              background: 'rgba(255, 181, 71, 0.1)',
+              border: '1px solid rgba(255, 181, 71, 0.35)',
+              color: '#FDE68A',
+              fontSize: '0.7rem',
+              lineHeight: 1.4
+            }}>
+              <strong>Routing Profile Notice:</strong> {activeRoute.engineLimitation}
+            </div>
+          )}
         </div>
 
         {onStartNavigation && (

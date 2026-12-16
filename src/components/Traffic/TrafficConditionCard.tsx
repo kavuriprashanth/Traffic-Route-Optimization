@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Activity, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import { TrafficService } from '../../services/traffic';
 
 interface TrafficConditionCardProps {

@@ -16,17 +16,17 @@ export default function OverviewPage({ onNavigate, onOpenMathDoc }: OverviewPage
     {
       id: 'route_optimization' as PageId,
       title: 'Real-World Route Optimization',
-      desc: 'Interactive location-to-location navigation using OpenStreetMap Hyderabad road network with multi-objective QIGA Pareto optimization.',
+      desc: 'Interactive location-to-location navigation across India road networks with weighted multi-objective QIGA scoring.',
       icon: <Navigation size={22} className="text-cyan-400" />,
       badge: 'Primary Experience',
       badgeColor: '#06b6d4'
     },
     {
       id: 'live_traffic' as PageId,
-      title: 'Live Traffic Monitor',
-      desc: 'Simulated real-time road conditions, dynamic link speeds, congestion heatmaps, and incident-responsive traffic flow.',
+      title: 'Simulated Traffic Monitor',
+      desc: 'Simulated arterial road conditions, BPR link speeds, congestion overlays, and incident capacity modeling.',
       icon: <Activity size={22} className="text-emerald-400" />,
-      badge: 'Simulated Stream',
+      badge: 'Simulated BPR',
       badgeColor: '#10b981'
     },
     {
@@ -39,10 +39,10 @@ export default function OverviewPage({ onNavigate, onOpenMathDoc }: OverviewPage
     },
     {
       id: 'traffic_prediction' as PageId,
-      title: 'Traffic Prediction & BPR Modeling',
-      desc: 'Dynamic Bureau of Public Roads (BPR) congestion modeling, rush-hour peak analysis, and predictive travel times.',
+      title: 'Traffic Estimation & BPR Modeling',
+      desc: 'Deterministic Bureau of Public Roads (BPR) congestion modeling, diurnal peak-hour scaling, and estimated travel times.',
       icon: <Clock size={22} className="text-amber-400" />,
-      badge: 'BPR & ML',
+      badge: 'BPR & Heuristic',
       badgeColor: '#f59e0b'
     },
     {
@@ -279,7 +279,7 @@ export default function OverviewPage({ onNavigate, onOpenMathDoc }: OverviewPage
             <div>
               <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#f1f5f9' }}>Quantum Superposition Encoding</div>
               <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '2px' }}>
-                Routes are encoded into Q-bit probabilistic chromosomes [α, β] with rotation gates for fast global Pareto-optimal discovery.
+                Routes are represented via Q-bit phase angles [cos θ, sin θ] with rotation gate updates over candidate corridors.
               </div>
             </div>
           </div>

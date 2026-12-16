@@ -40,17 +40,17 @@ export default function TrafficPredictionPage() {
   const handleQueryEstimator = async () => {
     setEstLoading(true);
     setEstError(null);
-    const res = await api.estimateTravelTime({
+    const res = await api.estimateTravelTimeSafe({
       distance: estDist,
       speed_limit: estSpeedLimit,
       capacity: 2000,
       time_of_day: selectedHour,
       weather_factor: estWeather
     });
-    if (res) {
-      setBackendEstimate(res);
+    if (res.ok) {
+      setBackendEstimate(res.data);
     } else {
-      setEstError('Python FastAPI backend is offline. Start uvicorn on port 8000 to query /ml/predict.');
+      setEstError(`[${res.error.kind.toUpperCase()}] ${res.error.message}`);
     }
     setEstLoading(false);
   };

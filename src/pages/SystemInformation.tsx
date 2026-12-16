@@ -23,7 +23,7 @@ export default function SystemInformationPage() {
         { name: 'FastAPI', desc: 'Asynchronous REST API endpoints for route solving and predictions' },
         { name: 'Pydantic', desc: 'Typed request/response schema validation' },
         { name: 'Uvicorn', desc: 'ASGI server running the Python optimization engine' },
-        { name: 'QIGA / QUBO / A* / Dijkstra', desc: 'Pure-Python traffic assignment and Pareto solvers' },
+        { name: 'QIGA / QUBO / A* / Dijkstra', desc: 'Classical CPU traffic assignment and weighted multi-objective solvers' },
         { name: 'BPR & Traffic Simulator', desc: 'Link latency, diurnal peak scaling, and incident modeling' }
       ]
     },
@@ -32,8 +32,8 @@ export default function SystemInformationPage() {
       color: '#a855f7',
       items: [
         { name: 'OpenStreetMap (OSM)', desc: 'Authoritative geographic road data extracted via Overpass Turbo' },
-        { name: 'PostgreSQL / PostGIS', desc: 'Spatial database for storing road geometries and historical traffic' },
-        { name: 'Docker Compose', desc: 'Multi-container orchestration for frontend, API, and database services' },
+        { name: 'PostgreSQL / PostGIS (Planned)', desc: 'Planned spatial schema (database/schema/001_init.sql); runtime API currently runs in-memory' },
+        { name: 'Docker Compose (Authored)', desc: 'Multi-container config for frontend, API, and planned database services' },
         { name: 'GeoJSON (EPSG:4326)', desc: 'Standard spatial serialization format for road network features' }
       ]
     }
@@ -83,7 +83,7 @@ export default function SystemInformationPage() {
               <li>Interactive map rendering with Leaflet</li>
               <li>Location search and geocoding auto-complete</li>
               <li>User preference sliders and weight tuning</li>
-              <li>Visual route display and Pareto comparison</li>
+              <li>Visual route comparison and weighted scoring</li>
               <li>API orchestration and async communication</li>
             </ul>
           </div>
@@ -92,10 +92,10 @@ export default function SystemInformationPage() {
             <strong style={{ color: '#10b981', fontSize: '0.9rem' }}>Python Engine (Authoritative Research)</strong>
             <ul style={{ margin: '0.5rem 0 0 0', paddingLeft: '1.2rem', color: '#94a3b8', lineHeight: 1.6 }}>
               <li>Road graph construction and simplification</li>
-              <li>Authoritative QIGA quantum probability update</li>
+              <li>Authoritative QIGA classical Q-bit rotation updates</li>
               <li>Dijkstra and A* algorithmic baselines</li>
               <li>Dynamic BPR congestion calculations</li>
-              <li>Machine learning traffic flow prediction</li>
+              <li>Deterministic peak-hour travel-time estimation</li>
             </ul>
           </div>
 
@@ -104,7 +104,7 @@ export default function SystemInformationPage() {
             <ul style={{ margin: '0.5rem 0 0 0', paddingLeft: '1.2rem', color: '#94a3b8', lineHeight: 1.6 }}>
               <li><code>data/osm/</code>: Raw Overpass Turbo GeoJSON</li>
               <li><code>python_engine/data/processed/</code>: Graph artifacts</li>
-              <li><code>database/schema/</code>: PostGIS road schemas</li>
+              <li><code>database/schema/</code>: Planned PostGIS DDL schema</li>
               <li><code>experiments/</code>: Benchmark datasets and logs</li>
             </ul>
           </div>

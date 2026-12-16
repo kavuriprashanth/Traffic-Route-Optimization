@@ -80,11 +80,11 @@ export default function LiveTrafficPage({
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
             <Activity size={18} color="#10b981" />
             <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: '#f8fafc' }}>
-              Live Traffic Monitor
+              Simulated Traffic Monitor
             </h2>
           </div>
           <p style={{ fontSize: '0.75rem', color: '#94a3b8', margin: 0 }}>
-            Simulated real-time congestion and incident feed across Hyderabad arterial network.
+            Simulated BPR congestion and incident overlay across Hyderabad corridors.
           </p>
         </div>
 

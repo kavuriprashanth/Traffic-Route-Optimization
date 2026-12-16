@@ -17,6 +17,7 @@ import { TrafficService } from './traffic';
 import { haversineDistance } from './geocoding';
 import { HYDERABAD_ROAD_EDGES } from '../data/static/hyderabadGeoData';
 import { distanceToPolylineMeters } from './navigation';
+import { computeArrivalClockTime } from '../utils/timeUtils';
 
 // Configurable OSRM Routing API URL (fallback router)
 const OSRM_API_BASE =
@@ -547,13 +548,15 @@ export async function generateRealRoadCandidates(
             });
           }
         }
-      } catch (err) {
+      } catch (err: any) {
         console.warn('Stadia shortest corridor query failed:', err);
       }
     }
-  } catch (stadiaErr) {
+  } catch (stadiaErr: any) {
     console.warn('Stadia Valhalla routing notice:', stadiaErr);
   }
+
+  let osrmFailureReason: string | null = null;
 
   // 3. Independent Fallback / Augment with OpenStreetMap OSRM router natural alternatives
   if (candidateList.length < 4) {
@@ -579,13 +582,14 @@ export async function generateRealRoadCandidates(
             corridorType: candidateList.length === 0 ? 'primary' : 'corridor',
             maneuvers,
             routingEngine: 'osrm',
-            engineLimitation: vehicleMode !== 'car' 
-              ? `OSRM baseline profile used; mode-specific dynamics applied via physical model.`
+            engineLimitation: vehicleMode !== 'car'
+              ? `OSRM fallback uses a car driving road graph; ${VEHICLE_CONFIGS[vehicleMode].name} access/restrictions are not verified by OSRM (physical speed and fuel dynamics only).`
               : null
           });
         }
       });
-    } catch (osrmErr) {
+    } catch (osrmErr: any) {
+      osrmFailureReason = osrmErr?.message || 'OSRM provider request failed';
       console.warn('OSRM routing notice:', osrmErr);
     }
   }
@@ -634,8 +638,11 @@ export async function generateRealRoadCandidates(
   }
 
   if (candidateList.length === 0) {
+    if (osrmFailureReason) {
+      throw new Error(`Routing provider error between ${source.shortName || 'Origin'} and ${dest.shortName || 'Destination'}: ${osrmFailureReason}`);
+    }
     throw new Error(
-      `No road route could be calculated between ${source.shortName || 'Origin'} and ${dest.shortName || 'Destination'}. ` +
+      `No drivable road route could be calculated between ${source.shortName || 'Origin'} and ${dest.shortName || 'Destination'}. ` +
       `Please verify that both locations have road network connectivity.`
     );
   }
@@ -823,7 +830,7 @@ export function buildItineraryEdges(
 /**
  * Quantum-Inspired Genetic Algorithm (QGA) Route Solver:
  * Uses Q-bit phase angle representation: |psi> = cos(theta)|0> + sin(theta)|1>
- * Updates angles via Quantum Rotation Gates to converge to the multi-objective Pareto front.
+ * Evaluates a normalized weighted linear objective function across candidate corridors.
  */
 export function solveQGAParetoOnRoadCandidates(
   evaluatedCandidates: any[],
@@ -847,7 +854,7 @@ export function solveQGAParetoOnRoadCandidates(
     return {
       algorithm: 'QGA',
       algorithmName: 'Quantum-Inspired GA (QGA)',
-      type: 'Quantum Pareto Optimal Route',
+      type: 'Weighted Multi-Objective Route',
       edges: buildItineraryEdges(source, dest, single.cand, single.metrics.distanceKm),
       nodes: [source?.id || 'origin', dest?.id || 'destination'],
       polylineCoords: single.cand.polylineCoords,
@@ -946,7 +953,7 @@ export function solveQGAParetoOnRoadCandidates(
   return {
     algorithm: 'QGA',
     algorithmName: 'Quantum-Inspired GA (QGA)',
-    type: 'Quantum Pareto Optimal Route',
+    type: 'Weighted Multi-Objective Route',
     edges: buildItineraryEdges(source, dest, winner.cand, winner.metrics.distanceKm),
     nodes: [source?.id || 'origin', dest?.id || 'destination'],
     polylineCoords: winner.cand.polylineCoords,
@@ -971,36 +978,6 @@ export function solveQGAParetoOnRoadCandidates(
     routingEngine: winner.cand.routingEngine,
     engineLimitation: winner.cand.engineLimitation
   };
-}
-
-/**
- * Classical Dijkstra (Fastest Free-flow Road Route):
- * Selects the route with the minimum free-flow travel time.
- */
-/**
- * Helper to compute arrival time string given a departure time and duration in minutes
- */
-function computeArrivalClockTime(departureTimeStr?: string, durationMins: number = 0): string {
-  try {
-    const now = new Date();
-    // Default to current local clock time if string format not provided or parsed
-    let hours = now.getHours();
-    let minutes = now.getMinutes();
-    const match = (departureTimeStr || '').match(/(\d+):(\d+)\s*(AM|PM)?/i);
-    if (match) {
-      hours = parseInt(match[1], 10);
-      minutes = parseInt(match[2], 10);
-      const meridiem = (match[3] || '').toUpperCase();
-      if (meridiem === 'PM' && hours < 12) hours += 12;
-      if (meridiem === 'AM' && hours === 12) hours = 0;
-    }
-    const depDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0);
-    const arrDate = new Date(depDate.getTime() + Math.max(0, Math.round(durationMins)) * 60 * 1000);
-    return arrDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-  } catch (err) {
-    console.warn('Departure clock parsing fallback:', err);
-    return new Date(Date.now() + Math.max(0, Math.round(durationMins)) * 60 * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-  }
 }
 
 /**
