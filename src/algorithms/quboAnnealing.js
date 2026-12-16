@@ -54,7 +54,6 @@ export function runQUBOAnnealing(network, vehicleTrips, options = {}) {
 
   let { energy: currentEnergy, metrics: bestMetrics, routes: bestRoutes } = evaluateHamiltonian(currentState);
   let bestEnergy = currentEnergy;
-  let bestState = [...currentState];
 
   const convergenceHistory = [];
   const quantumTunnelingHistory = [];
@@ -93,7 +92,6 @@ export function runQUBOAnnealing(network, vehicleTrips, options = {}) {
         currentEnergy = newEnergy;
         if (newEnergy < bestEnergy) {
           bestEnergy = newEnergy;
-          bestState = [...currentState];
           bestMetrics = candMetrics;
           bestRoutes = candRoutes;
         }

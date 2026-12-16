@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Sliders, AlertTriangle, CloudRain, Sun, Clock, ShieldAlert, Check } from 'lucide-react';
+import { X, Sliders, AlertTriangle, CloudRain, Sun } from 'lucide-react';
 import { TrafficService } from '../../services/traffic';
 
 interface TrafficScenarioModalProps {

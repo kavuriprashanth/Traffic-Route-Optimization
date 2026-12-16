@@ -20,6 +20,8 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState<PageId>('route_optimization');
   const [isRoutePlannerOpen, setIsRoutePlannerOpen] = useState<boolean>(true);
   const [backendConnected, setBackendConnected] = useState<boolean>(false);
+  const [routingProvider, setRoutingProvider] = useState<string>('Stadia Maps');
+  const [routingConnected, setRoutingConnected] = useState<boolean>(false);
   const [latestRoutes, setLatestRoutes] = useState<RouteResult[]>([]);
 
   // Shared Traffic Model state across pages
@@ -45,8 +47,8 @@ export default function App() {
       <Navbar
         currentPage={currentPage}
         onPageChange={setCurrentPage}
-        routingProvider="Stadia Maps"
-        apiConnected={true}
+        routingProvider={routingProvider}
+        apiConnected={routingConnected}
         backendConnected={backendConnected}
         isRoutePlannerOpen={isRoutePlannerOpen}
         onToggleRoutePlanner={() => setIsRoutePlannerOpen((prev) => !prev)}
@@ -62,6 +64,10 @@ export default function App() {
             setIsRoutePlannerOpen={setIsRoutePlannerOpen}
             onOpenMathDoc={() => setCurrentPage('math_theory')}
             onRoutesComputed={setLatestRoutes}
+            onRoutingStatusChange={(provider, connected) => {
+              setRoutingProvider(provider);
+              setRoutingConnected(connected);
+            }}
           />
         )}
 
@@ -118,7 +124,7 @@ export default function App() {
 
         {currentPage === 'analytics' && (
           <div className="platform-page-scroll">
-            <AnalyticsPage />
+            <AnalyticsPage liveRoutes={latestRoutes} trafficModel={trafficModel} />
           </div>
         )}
 

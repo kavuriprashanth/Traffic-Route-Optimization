@@ -51,64 +51,38 @@ function isValidLatLng(point: any): boolean {
   return false;
 }
 
-// Custom SVG Icons
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// Custom Safe DOM Marker Icon (prevents HTML injection from external location names)
 const createMarkerIcon = (color: string, text: string, isDestination: boolean = false) => {
+  const wrapper = document.createElement('div');
+  wrapper.style.cssText = 'position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px;';
+
+  const pulse = document.createElement('div');
+  pulse.style.cssText = `position: absolute; inset: 0; border-radius: 50%; background: ${escapeHtml(color)}; opacity: 0.35; animation: mapPulse 2s infinite ease-in-out;`;
+
+  const pin = document.createElement('div');
+  pin.style.cssText = `width: 22px; height: 22px; border-radius: 50%; background: ${escapeHtml(color)}; border: 2px solid #ffffff; box-shadow: 0 0 12px ${escapeHtml(color)}; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 11px; font-family: sans-serif;`;
+  pin.textContent = isDestination ? 'B' : 'A';
+
+  const label = document.createElement('div');
+  label.style.cssText = 'position: absolute; top: 32px; left: 50%; transform: translateX(-50%); background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(255,255,255,0.15); color: #f8fafc; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.5);';
+  label.textContent = text;
+
+  wrapper.appendChild(pulse);
+  wrapper.appendChild(pin);
+  wrapper.appendChild(label);
+
   return L.divIcon({
     className: 'custom-map-beacon',
-    html: `
-      <div style="
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 32px;
-        height: 32px;
-      ">
-        <div style="
-          position: absolute;
-          inset: 0;
-          border-radius: 50%;
-          background: ${color};
-          opacity: 0.35;
-          animation: mapPulse 2s infinite ease-in-out;
-        "></div>
-        <div style="
-          width: 22px;
-          height: 22px;
-          border-radius: 50%;
-          background: ${color};
-          border: 2px solid #ffffff;
-          box-shadow: 0 0 12px ${color};
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: #fff;
-          font-weight: 800;
-          font-size: 11px;
-          font-family: sans-serif;
-        ">
-          ${isDestination ? '🏁' : '📍'}
-        </div>
-        <div style="
-          position: absolute;
-          top: 32px;
-          left: 50%;
-          transform: translateX(-50%);
-          background: rgba(15, 23, 42, 0.92);
-          border: 1px solid rgba(255,255,255,0.15);
-          color: #f8fafc;
-          padding: 2px 6px;
-          border-radius: 4px;
-          font-size: 10px;
-          font-weight: 600;
-          white-space: nowrap;
-          pointer-events: none;
-          box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-        ">
-          ${text}
-        </div>
-      </div>
-    `,
+    html: wrapper,
     iconSize: [32, 32],
     iconAnchor: [16, 16]
   });
@@ -421,7 +395,9 @@ export default function RealMap({
     if (map && layersRef.current.tileLayer) {
       try {
         map.removeLayer(layersRef.current.tileLayer);
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Tile layer cleanup error during fallback:', err);
+      }
       const fallbackLayer = createOsmFallbackLayer();
       fallbackLayer.addTo(map);
       layersRef.current.tileLayer = fallbackLayer;
@@ -530,7 +506,9 @@ export default function RealMap({
     if (layersRef.current.tileLayer) {
       try {
         map.removeLayer(layersRef.current.tileLayer);
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Tile layer removal warning:', err);
+      }
     }
 
     if (mapStyle === 'dark') {
@@ -591,8 +569,8 @@ export default function RealMap({
           marker.bindPopup(`
             <div style="font-family: sans-serif; font-size: 12px; color: #0f172a; padding: 4px;">
               <strong style="color: #FF5263;">⚠️ Active Incident / Lane Disruption</strong><br/>
-              <strong>${edge.name}</strong><br/>
-              Reason: ${inc.reason || 'Roadblock / Collision'}<br/>
+              <strong>${escapeHtml(edge.name)}</strong><br/>
+              Reason: ${escapeHtml(inc.reason || 'Roadblock / Collision')}<br/>
               Speed Penalty: <strong>${Math.round(edge.speedLimit * inc.factor)} km/h</strong> (Limit: ${edge.speedLimit} km/h)
             </div>
           `);
@@ -661,7 +639,7 @@ export default function RealMap({
 
       altLine.bindTooltip(`
         <div style="font-family: sans-serif; font-size: 11px; padding: 3px;">
-          <strong>${route.algorithmName}</strong><br/>
+          <strong>${escapeHtml(route.algorithmName)}</strong><br/>
           ${route.distanceKm} km • ${route.travelTimeMins} min<br/>
           <span style="color: #94a3b8; font-size: 10px;">Click to select and view traffic flow</span>
         </div>
@@ -718,8 +696,8 @@ export default function RealMap({
 
             segLine.bindTooltip(`
               <div style="font-family: sans-serif; font-size: 11px; padding: 4px; min-width: 150px;">
-                <strong style="color: ${seg.color};">${statusBadge}</strong><br/>
-                ${seg.label}<br/>
+                <strong style="color: ${escapeHtml(seg.color)};">${statusBadge}</strong><br/>
+                ${escapeHtml(seg.label)}<br/>
                 Est. Speed: <strong>${seg.speedKmH} km/h</strong> • V/C: <strong>${seg.vcRatio}</strong>
               </div>
             `, { sticky: true });
@@ -784,7 +762,7 @@ export default function RealMap({
             <div style="display: flex; align-items: center; gap: 6px;">
               <span style="font-size: 18px;">🚦</span>
               <div>
-                <strong style="font-size: 13px; color: #f1f5f9; font-weight: 700; display: block;">${sig.name}</strong>
+                <strong style="font-size: 13px; color: #f1f5f9; font-weight: 700; display: block;">${escapeHtml(sig.name)}</strong>
                 <span style="font-size: 10px; color: #94a3b8;">Signal ${index + 1} of ${signals.length} on route</span>
               </div>
             </div>
@@ -920,7 +898,7 @@ export default function RealMap({
       beacon.bindTooltip(`
         <div style="font-family: sans-serif; font-size: 11px; padding: 3px;">
           <strong style="color: #059669;">Next Turn</strong><br/>
-          ${activeManeuver.instruction}
+          ${escapeHtml(activeManeuver.instruction)}
         </div>
       `, { permanent: true, direction: 'top', offset: [0, -18] });
 

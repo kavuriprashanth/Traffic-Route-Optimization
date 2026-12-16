@@ -1,295 +1,217 @@
-import React from 'react';
-import { BarChart3 } from 'lucide-react';
+import React, { useState } from 'react';
+import { BarChart3, Play } from 'lucide-react';
 import { RouteResult } from '../models/route';
+import { api, BackendBenchmarkResponse } from '../services/api';
 
 interface AlgorithmComparisonPageProps {
   liveRoutes?: RouteResult[];
 }
 
 export default function AlgorithmComparisonPage({ liveRoutes = [] }: AlgorithmComparisonPageProps) {
+  const [backendBench, setBackendBench] = useState<BackendBenchmarkResponse | null>(null);
+  const [benchLoading, setBenchLoading] = useState(false);
+  const [benchError, setBenchError] = useState<string | null>(null);
 
-  const algorithmData = [
-    {
-      key: 'QIGA',
-      name: 'Quantum-Inspired Genetic Algorithm (QIGA)',
-      tag: 'Pareto Optimal',
-      color: '#00D9FF',
-      timeMin: 22.4,
-      distanceKm: 14.8,
-      congestionIndex: 0.28,
-      fuelLiters: 1.15,
-      co2Kg: 2.65,
-      execLatencyMs: 14,
-      paretoScore: 94.2,
-      pros: 'Avoids severe bottlenecks; balances multi-objective fitness; fast quantum gate rotation exploration',
-      cons: 'Slightly longer physical distance (+0.6 km) to circumvent high-congestion corridors'
-    },
-    {
-      key: 'ASTAR',
-      name: 'A* Heuristic Graph Search',
-      tag: 'Distance Heuristic',
-      color: '#38bdf8',
-      timeMin: 26.8,
-      distanceKm: 14.2,
-      congestionIndex: 0.52,
-      fuelLiters: 1.32,
-      co2Kg: 3.04,
-      execLatencyMs: 6,
-      paretoScore: 82.5,
-      pros: 'Fastest compute time; guarantees optimal Euclidean distance heuristic',
-      cons: 'Susceptible to bottlenecks; single-metric objective unless composite heuristics applied'
-    },
-    {
-      key: 'DIJKSTRA',
-      name: 'Classical Dijkstra Shortest Path',
-      tag: 'Shortest Distance',
-      color: '#9270FF',
-      timeMin: 31.5,
-      distanceKm: 13.9,
-      congestionIndex: 0.76,
-      fuelLiters: 1.55,
-      co2Kg: 3.56,
-      execLatencyMs: 9,
-      paretoScore: 71.0,
-      pros: 'Mathematical guarantee of absolute shortest geometric path length',
-      cons: 'Severely penalizes user during rush hour by routing through congested arterial junctions'
-    },
-    {
-      key: 'QUBO',
-      name: 'QUBO Simulated Quantum Annealing',
-      tag: 'Energy Minimization',
-      color: '#FFB547',
-      timeMin: 23.9,
-      distanceKm: 15.1,
-      congestionIndex: 0.34,
-      fuelLiters: 1.21,
-      co2Kg: 2.78,
-      execLatencyMs: 28,
-      paretoScore: 89.1,
-      pros: 'Maps traffic flow to Ising spin hamiltonian; effective combinatorial ground-state search',
-      cons: 'Higher CPU overhead for thermal annealing schedule convergence'
+  const handleRunBackendBenchmark = async () => {
+    setBenchLoading(true);
+    setBenchError(null);
+    const res = await api.runBenchmark({ num_vehicles: 80, max_steps: 25, pop_size: 15, seed: 42 });
+    if (res) {
+      setBackendBench(res);
+    } else {
+      setBenchError('Python FastAPI backend offline. Start uvicorn on port 8000 to execute live graph benchmarks.');
     }
-  ];
+    setBenchLoading(false);
+  };
 
   return (
     <div className="platform-page-scroll">
-    <div style={{ maxWidth: '1360px', margin: '0 auto', color: '#F1F5F9' }}>
-      <div style={{ marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.25rem' }}>
-          <BarChart3 size={20} color="#00D9FF" />
-          <h1 style={{ fontSize: '1.3rem', fontWeight: 700, margin: 0, color: '#F1F5F9' }}>
-            Route &amp; Algorithm Comparison
-          </h1>
-        </div>
-        <p style={{ fontSize: '0.82rem', color: '#94A3B8', margin: 0 }}>
-          Live computed route trade-offs and theoretical evaluation across Quantum-Inspired, Heuristic, and Classical solvers.
-        </p>
-      </div>
+      <div style={{ maxWidth: '1360px', margin: '0 auto', color: '#F1F5F9' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '0.25rem' }}>
+              <BarChart3 size={20} color="#00D9FF" />
+              <h1 style={{ fontSize: '1.3rem', fontWeight: 700, margin: 0, color: '#F1F5F9' }}>
+                Route &amp; Algorithm Comparison
+              </h1>
+            </div>
+            <p style={{ fontSize: '0.82rem', color: '#94A3B8', margin: 0 }}>
+              Clearly separates external road-geometry routing (Stadia/OSRM) from Python graph benchmark execution (Sioux Falls) and theoretical characteristics.
+            </p>
+          </div>
 
-      {liveRoutes.length > 0 && (
+          <button type="button" className="btn btn-sm btn-primary" onClick={handleRunBackendBenchmark} disabled={benchLoading}>
+            <Play size={13} />
+            <span>{benchLoading ? 'Running Graph Benchmark...' : 'Run Backend Graph Benchmark (80 Vehicles)'}</span>
+          </button>
+        </div>
+
+        {/* 1. External Road Routing Session Results */}
         <div style={{
           background: '#0C1929',
           borderRadius: '12px',
           border: '1px solid rgba(0, 217, 255, 0.24)',
           padding: '1.1rem 1.25rem',
-          marginBottom: '1.5rem'
+          marginBottom: '1.25rem'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
             <h2 style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0, color: '#00D9FF' }}>
-              Active Route Optimization Results
+              1. Active Road Routing Results (Stadia Maps / OSRM + Simulated BPR)
             </h2>
             <span className="simulated-badge">LIVE SESSION</span>
           </div>
+          {liveRoutes.length > 0 ? (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.16)', color: '#94A3B8' }}>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Route / Strategy</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>ETA</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Distance</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Peak V/C</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Fuel (est.)</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>CO₂ (est.)</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Score</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {liveRoutes.map((r) => (
+                    <tr key={r.algorithm} style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.08)', color: '#F1F5F9' }}>
+                      <td style={{ padding: '0.6rem 0.5rem', fontWeight: 600 }}>{r.algorithmName || r.algorithm}</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem', color: '#00D9FF' }}>{r.travelTimeMins} min</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.distanceKm} km</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{(r.maxVcRatio ?? 0).toFixed(2)}</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.fuelLitres} L</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.co2Kg} kg</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem', color: '#18C98B', fontWeight: 600 }}>
+                        {r.optimizationScore !== undefined ? r.optimizationScore.toFixed(2) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.8rem', color: '#94A3B8' }}>
+              No active road route in this session yet. Calculate a route on the Route Optimization page to view measured road alternatives here.
+            </div>
+          )}
+        </div>
+
+        {/* 2. Measured Python Graph Benchmark Results */}
+        <div style={{
+          background: '#0C1929',
+          borderRadius: '12px',
+          border: '1px solid rgba(146, 112, 255, 0.28)',
+          padding: '1.1rem 1.25rem',
+          marginBottom: '1.25rem'
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <h2 style={{ fontSize: '0.95rem', fontWeight: 600, margin: 0, color: '#9270FF' }}>
+              2. Measured Python Graph Benchmark (Sioux Falls 24-Node Network)
+            </h2>
+            <span className="simulated-badge">POST /benchmark/run</span>
+          </div>
+          {benchError && <div style={{ color: '#FFB547', fontSize: '0.78rem', marginBottom: '0.5rem' }}>{benchError}</div>}
+          {backendBench ? (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.16)', color: '#94A3B8' }}>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Solver</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Avg Travel Time</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Total TSTT</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Max V/C</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>CO₂ (est.)</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>Runtime</th>
+                    <th style={{ padding: '0.6rem 0.5rem' }}>vs Dijkstra</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {backendBench.results.map((r) => (
+                    <tr key={r.algorithm} style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.08)', color: '#F1F5F9' }}>
+                      <td style={{ padding: '0.6rem 0.5rem', fontWeight: 600 }}>{r.name}</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.metrics.avg_travel_time} min</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem', color: '#00D9FF' }}>{r.metrics.tstt} veh-min</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.metrics.max_vc}</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.metrics.co2_kg} kg</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.runtimeMs} ms</td>
+                      <td className="mono" style={{ padding: '0.6rem 0.5rem', color: r.tsttDeltaPct.startsWith('-') ? '#18C98B' : '#FFB547', fontWeight: 600 }}>
+                        {r.tsttDeltaPct}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.8rem', color: '#94A3B8' }}>
+              Click <strong>Run Backend Graph Benchmark</strong> above to run Dijkstra, Classical GA, QUBO Annealing, and QGA on identical trips and congestion settings.
+            </div>
+          )}
+        </div>
+
+        {/* 3. Theoretical Algorithmic Characteristics */}
+        <div style={{
+          background: '#0C1929',
+          borderRadius: '12px',
+          border: '1px solid rgba(148, 163, 184, 0.16)',
+          padding: '1.25rem'
+        }}>
+          <h3 style={{ fontSize: '0.98rem', fontWeight: 700, margin: '0 0 0.85rem 0', color: '#F1F5F9' }}>
+            3. Theoretical Algorithmic Trade-Off Matrix (Reference)
+          </h3>
+
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left' }}>
               <thead>
-                <tr style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.16)', color: '#94A3B8' }}>
-                  <th style={{ padding: '0.6rem 0.5rem' }}>Route / Strategy</th>
-                  <th style={{ padding: '0.6rem 0.5rem' }}>ETA</th>
-                  <th style={{ padding: '0.6rem 0.5rem' }}>Distance</th>
-                  <th style={{ padding: '0.6rem 0.5rem' }}>Peak V/C</th>
-                  <th style={{ padding: '0.6rem 0.5rem' }}>Fuel (est.)</th>
-                  <th style={{ padding: '0.6rem 0.5rem' }}>CO₂ (est.)</th>
-                  <th style={{ padding: '0.6rem 0.5rem' }}>Score</th>
+                <tr style={{ borderBottom: '1px solid #334155', color: '#94A3B8' }}>
+                  <th style={{ padding: '0.7rem 0.5rem' }}>Algorithm</th>
+                  <th style={{ padding: '0.7rem 0.5rem' }}>Paradigm</th>
+                  <th style={{ padding: '0.7rem 0.5rem' }}>Objective Function</th>
+                  <th style={{ padding: '0.7rem 0.5rem' }}>Time Complexity</th>
+                  <th style={{ padding: '0.7rem 0.5rem' }}>Congestion Resilience</th>
+                  <th style={{ padding: '0.7rem 0.5rem' }}>Multi-Objective</th>
                 </tr>
               </thead>
               <tbody>
-                {liveRoutes.map((r) => (
-                  <tr key={r.algorithm} style={{ borderBottom: '1px solid rgba(148, 163, 184, 0.08)', color: '#F1F5F9' }}>
-                    <td style={{ padding: '0.6rem 0.5rem', fontWeight: 600 }}>{r.algorithmName || r.algorithm}</td>
-                    <td className="mono" style={{ padding: '0.6rem 0.5rem', color: '#00D9FF' }}>{r.travelTimeMins} min</td>
-                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.distanceKm} km</td>
-                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{(r.maxVcRatio ?? 0).toFixed(2)}</td>
-                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.fuelLitres} L</td>
-                    <td className="mono" style={{ padding: '0.6rem 0.5rem' }}>{r.co2Kg} kg</td>
-                    <td className="mono" style={{ padding: '0.6rem 0.5rem', color: '#18C98B', fontWeight: 600 }}>
-                      {r.optimizationScore !== undefined ? r.optimizationScore.toFixed(2) : '—'}
-                    </td>
-                  </tr>
-                ))}
+                <tr style={{ borderBottom: '1px solid #334155', color: '#F1F5F9' }}>
+                  <td style={{ padding: '0.7rem 0.5rem', fontWeight: 600, color: '#00D9FF' }}>QIGA (Quantum-Inspired)</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>Classical Probabilistic Q-bit Heuristic</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>Weighted Fitness (Time, Congestion, Fuel, CO₂)</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>O(G × P × N)</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#18C98B' }}>High (Flow-aware)</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#18C98B' }}>Scalarized Pareto</td>
+                </tr>
+                <tr style={{ borderBottom: '1px solid #334155', color: '#F1F5F9' }}>
+                  <td style={{ padding: '0.7rem 0.5rem', fontWeight: 600, color: '#38BDF8' }}>A* Heuristic</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>Informed Best-First Graph Search</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>f(n) = g(n) + h(n) Admissible</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>O(E + V log V)</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#FFB547' }}>Single-agent edge cost</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#FF5263' }}>Single Metric</td>
+                </tr>
+                <tr style={{ borderBottom: '1px solid #334155', color: '#F1F5F9' }}>
+                  <td style={{ padding: '0.7rem 0.5rem', fontWeight: 600, color: '#9270FF' }}>Dijkstra</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>Exact Single-Source Shortest Path</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>min Σ w(e)</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>O(E + V log V)</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#FF5263' }}>Low under uncoordinated load</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#FF5263' }}>Single Metric</td>
+                </tr>
+                <tr style={{ color: '#F1F5F9' }}>
+                  <td style={{ padding: '0.7rem 0.5rem', fontWeight: 600, color: '#FFB547' }}>QUBO Annealing</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>Classical Simulated Annealing (Ising)</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>min TSTT + λ Σ max(0, V_e - C_e)²</td>
+                  <td style={{ padding: '0.7rem 0.5rem' }}>O(T_steps × N)</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#18C98B' }}>High</td>
+                  <td style={{ padding: '0.7rem 0.5rem', color: '#18C98B' }}>Capacity Penalized</td>
+                </tr>
               </tbody>
             </table>
           </div>
         </div>
-      )}
-
-      <div style={{ 
-        display: 'grid', 
-        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', 
-        gap: '1rem', 
-        marginBottom: '1.5rem' 
-      }}>
-        {algorithmData.map(alg => (
-          <div
-            key={alg.key}
-            style={{
-              background: '#0C1929',
-              border: '1px solid rgba(148, 163, 184, 0.16)',
-              borderRadius: '12px',
-              padding: '1.15rem',
-              position: 'relative',
-              overflow: 'hidden'
-            }}
-          >
-            <div style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              height: '4px',
-              background: alg.color
-            }} />
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
-              <div>
-                <span style={{
-                  fontSize: '0.65rem',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  color: alg.color,
-                  background: `${alg.color}22`,
-                  padding: '0.2rem 0.5rem',
-                  borderRadius: '4px'
-                }}>
-                  {alg.tag}
-                </span>
-                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0.5rem 0 0 0', color: '#fff' }}>
-                  {alg.name}
-                </h3>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '1.25rem', fontWeight: 800, color: alg.color }}>
-                  {alg.paretoScore}
-                </div>
-                <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Score / 100</div>
-              </div>
-            </div>
-
-            {/* Metrics Breakdown */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '0.5rem',
-              margin: '1rem 0',
-              background: 'rgba(15, 23, 42, 0.6)',
-              padding: '0.75rem',
-              borderRadius: '8px',
-              fontSize: '0.75rem'
-            }}>
-              <div>
-                <span style={{ color: '#94a3b8' }}>Travel Time:</span>
-                <strong style={{ display: 'block', color: '#f8fafc', fontSize: '0.9rem' }}>{alg.timeMin} min</strong>
-              </div>
-              <div>
-                <span style={{ color: '#94a3b8' }}>Distance:</span>
-                <strong style={{ display: 'block', color: '#f8fafc', fontSize: '0.9rem' }}>{alg.distanceKm} km</strong>
-              </div>
-              <div>
-                <span style={{ color: '#94a3b8' }}>Congestion Index:</span>
-                <strong style={{ display: 'block', color: alg.congestionIndex > 0.6 ? '#ef4444' : '#10b981', fontSize: '0.9rem' }}>
-                  {Math.round(alg.congestionIndex * 100)}%
-                </strong>
-              </div>
-              <div>
-                <span style={{ color: '#94a3b8' }}>Exec Latency:</span>
-                <strong style={{ display: 'block', color: '#f8fafc', fontSize: '0.9rem' }}>{alg.execLatencyMs} ms</strong>
-              </div>
-            </div>
-
-            {/* Environmental Impact */}
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '0.75rem' }}>
-              <div>Fuel: <span style={{ color: '#f1f5f9' }}>{alg.fuelLiters} L</span> • CO₂: <span style={{ color: '#f1f5f9' }}>{alg.co2Kg} kg</span></div>
-            </div>
-
-            {/* Qualitative Notes */}
-            <div style={{ fontSize: '0.75rem', lineHeight: 1.4, borderTop: '1px solid #334155', paddingTop: '0.5rem' }}>
-              <div style={{ color: '#10b981', marginBottom: '0.25rem' }}><strong>Advantage:</strong> {alg.pros}</div>
-              <div style={{ color: '#94a3b8' }}><strong>Trade-off:</strong> {alg.cons}</div>
-            </div>
-          </div>
-        ))}
       </div>
-
-      <div style={{
-        background: '#0C1929',
-        borderRadius: '12px',
-        border: '1px solid rgba(148, 163, 184, 0.16)',
-        padding: '1.25rem'
-      }}>
-        <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 1rem 0', color: '#f8fafc' }}>
-          Detailed Algorithmic Trade-Off Matrix
-        </h3>
-
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid #334155', color: '#94a3b8' }}>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Algorithm</th>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Paradigm</th>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Objective Function</th>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Time Complexity</th>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Congestion Resilience</th>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Multi-Objective</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr style={{ borderBottom: '1px solid #334155', color: '#f1f5f9' }}>
-                <td style={{ padding: '0.75rem 0.5rem', fontWeight: 600, color: '#06b6d4' }}>QIGA</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>Quantum-Inspired Probabilistic</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>Pareto Fitness (Time, Congestion, Fuel, CO₂)</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>O(G × P × N)</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#10b981' }}>High (Dynamic Detours)</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#10b981' }}>Native Pareto Frontier</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid #334155', color: '#f1f5f9' }}>
-                <td style={{ padding: '0.75rem 0.5rem', fontWeight: 600, color: '#38bdf8' }}>A* Heuristic</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>Greedy Best-First Graph Search</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>f(n) = g(n) + h(n) Euclidean</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>O(E + V log V)</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#f59e0b' }}>Moderate</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#ef4444' }}>Single Metric Composite</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid #334155', color: '#f1f5f9' }}>
-                <td style={{ padding: '0.75rem 0.5rem', fontWeight: 600, color: '#a855f7' }}>Dijkstra</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>Exact Shortest Path</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>min Σ Distance</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>O(E + V log V)</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#ef4444' }}>Low (Ignores Bottlenecks)</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#ef4444' }}>Single Metric (Distance)</td>
-              </tr>
-              <tr style={{ color: '#f1f5f9' }}>
-                <td style={{ padding: '0.75rem 0.5rem', fontWeight: 600, color: '#f59e0b' }}>QUBO Annealing</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>Ising Hamiltonian Spin System</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>min x^T Q x + Energy Penalty</td>
-                <td style={{ padding: '0.75rem 0.5rem' }}>O(T_steps × N^2)</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#10b981' }}>High</td>
-                <td style={{ padding: '0.75rem 0.5rem', color: '#10b981' }}>Supported via Multi-Term Q</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
     </div>
   );
 }

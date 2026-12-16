@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  Activity, AlertTriangle, ShieldCheck, Info,
-  Zap, Clock 
-} from 'lucide-react';
+import { Activity, ShieldCheck, Info } from 'lucide-react';
 import RealMap from '../components/Map/RealMap';
 import TrafficConditionCard from '../components/Traffic/TrafficConditionCard';
 import { TrafficService } from '../services/traffic';
@@ -16,7 +13,7 @@ interface LiveTrafficPageProps {
 
 export default function LiveTrafficPage({
   trafficModel,
-  trafficVersion,
+  trafficVersion: _trafficVersion,
   onTrafficModelChange
 }: LiveTrafficPageProps) {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);

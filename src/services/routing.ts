@@ -7,7 +7,6 @@
  */
 import { GeographicLocation, RoadEdge } from '../models/road';
 import { 
-  CandidatePath, 
   RouteResult, 
   VehicleMode, 
   VehicleModeConfig, 
@@ -156,7 +155,7 @@ export function decodePolyline6(str: string): [number, number][] {
 /**
  * Determines a standardized turn direction modifier from maneuver instruction or text.
  */
-function deriveManeuverModifier(instruction: string, type?: number | string): string {
+function deriveManeuverModifier(instruction: string): string {
   const text = (instruction || '').toLowerCase();
   if (text.includes('u-turn') || text.includes('sharp')) return 'u-turn';
   if (text.includes('slight right') || text.includes('bear right') || text.includes('keep right')) return 'slight right';
@@ -193,7 +192,7 @@ function parseValhallaManeuvers(
       instruction,
       verbalInstruction: m.verbal_post_transition_instruction || m.verbal_succinct_transition_instruction,
       type: m.type ?? idx,
-      modifier: deriveManeuverModifier(instruction, m.type),
+      modifier: deriveManeuverModifier(instruction),
       streetName,
       distanceMeters: Math.round((m.length || 0) * 1000),
       durationSeconds: Math.round(m.time || 0),
@@ -366,23 +365,9 @@ async function fetchStadiaValhallaRoutes(
     return results;
   } catch (err) {
     clearTimeout(timeoutId);
+    console.warn('Stadia Valhalla route request failed:', err);
     return [];
   }
-}
-
-/**
- * Single-route wrapper for backward compatibility.
- */
-async function fetchStadiaValhallaRoute(
-  startLng: number,
-  startLat: number,
-  endLng: number,
-  endLat: number,
-  vehicleMode: VehicleMode,
-  viaPoint?: { lat: number; lng: number }
-): Promise<{ coords: [number, number][]; distanceMeters: number; durationSeconds: number; maneuvers: NavigationManeuver[] } | null> {
-  const routes = await fetchStadiaValhallaRoutes(startLng, startLat, endLng, endLat, vehicleMode, viaPoint);
-  return routes.length > 0 ? routes[0] : null;
 }
 
 /**
@@ -421,7 +406,7 @@ function parseOSRMSteps(
       instruction,
       verbalInstruction: `In ${Math.round(s.distance)} meters, ${instruction}`,
       type: mType,
-      modifier: deriveManeuverModifier(instruction, mType),
+      modifier: deriveManeuverModifier(instruction),
       streetName: s.name || undefined,
       distanceMeters: Math.round(s.distance || 0),
       durationSeconds: Math.round(s.duration || 0),
@@ -562,7 +547,9 @@ export async function generateRealRoadCandidates(
             });
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        console.warn('Stadia shortest corridor query failed:', err);
+      }
     }
   } catch (stadiaErr) {
     console.warn('Stadia Valhalla routing notice:', stadiaErr);
@@ -640,7 +627,9 @@ export async function generateRealRoadCandidates(
             if (candidateList.length >= 4) break;
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        console.warn(`Stadia corridor query via ${corridor.name} failed:`, err);
+      }
     }
   }
 
@@ -1008,7 +997,8 @@ function computeArrivalClockTime(departureTimeStr?: string, durationMins: number
     const depDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0);
     const arrDate = new Date(depDate.getTime() + Math.max(0, Math.round(durationMins)) * 60 * 1000);
     return arrDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-  } catch (_) {
+  } catch (err) {
+    console.warn('Departure clock parsing fallback:', err);
     return new Date(Date.now() + Math.max(0, Math.round(durationMins)) * 60 * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
   }
 }
@@ -1510,40 +1500,4 @@ export async function calculateAuthoritativeRoadRoutes(
     alternativeRoutes,
     isSingleRouteLimited
   };
-}
-
-// ---------------------------------------------------------------------------
-// Backward-compatible adapters for existing views (BenchmarkArena / Legacy Graph)
-// ---------------------------------------------------------------------------
-export function findGraphCandidatePaths(startNodeId: string, endNodeId: string, maxPaths: number = 8): CandidatePath[] {
-  return [];
-}
-
-export function computeRouteMetrics(pathObj: CandidatePath, trafficService: TrafficService) {
-  return {
-    edges: pathObj.edges || [],
-    nodes: pathObj.nodes || [],
-    polylineCoords: [],
-    distanceKm: 0,
-    travelTimeMins: 0,
-    delayMins: 0,
-    fuelLitres: 0,
-    co2Kg: 0,
-    maxVcRatio: 0.5,
-    severeBottlenecks: 0,
-    trafficLabel: 'Low Traffic',
-    trafficBadgeColor: '#22c55e'
-  };
-}
-
-export function solveDijkstraRoute(_candidatePaths: CandidatePath[], _trafficService: TrafficService): RouteResult | null {
-  return null;
-}
-
-export function solveAStarRoute(_candidatePaths: CandidatePath[], _trafficService: TrafficService, _targetLoc?: { lat: number; lng: number }): RouteResult | null {
-  return null;
-}
-
-export function solveQGARoute(_candidatePaths: CandidatePath[], _trafficService: TrafficService, _weights: OptimizationWeights): RouteResult | null {
-  return null;
 }

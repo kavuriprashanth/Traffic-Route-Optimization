@@ -46,16 +46,21 @@ export function runDijkstra(network, vehicleTrips) {
       }
     }
 
-    // Reconstruct path
+    // Reconstruct path safely (return empty if unreachable)
+    if (dist.get(destId) === Infinity) {
+      return {
+        nodes: [],
+        linkIds: [],
+        baseCost: Infinity
+      };
+    }
+
     const pathNodes = [];
     let u = destId;
     while (u !== undefined) {
       pathNodes.unshift(u);
+      if (u === originId) break;
       u = prev.get(u);
-      if (u === originId) {
-        pathNodes.unshift(originId);
-        break;
-      }
     }
 
     return {

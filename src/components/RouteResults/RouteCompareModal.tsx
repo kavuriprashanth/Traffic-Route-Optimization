@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Award, BarChart3, Download, ShieldCheck, TrendingDown, Sparkles, CheckCircle2 } from 'lucide-react';
+import { X, Award, BarChart3, Download, ShieldCheck, Sparkles } from 'lucide-react';
 import { RouteResult } from '../../models/route';
 import { GeographicLocation } from '../../models/road';
 
@@ -237,7 +237,7 @@ export default function RouteCompareModal({ isOpen, onClose, routes = [], source
                   <line x1="330" y1="20" x2="330" y2="160" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
 
                   {/* Plot routes as circles */}
-                  {routes.map((r, i) => {
+                  {routes.map((r) => {
                     const normX = 50 + ((r.travelTimeMins - minTime) / Math.max(1, maxTime - minTime)) * 400;
                     const normY = 160 - ((r.co2Kg - minCo2) / Math.max(0.1, maxCo2 - minCo2)) * 130;
                     const isQGA = r.algorithm === 'QGA';

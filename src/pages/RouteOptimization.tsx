@@ -28,6 +28,7 @@ interface RouteOptimizationPageProps {
   setIsRoutePlannerOpen?: (open: boolean) => void;
   onOpenMathDoc?: () => void;
   onRoutesComputed?: (routes: RouteResult[]) => void;
+  onRoutingStatusChange?: (provider: string, connected: boolean) => void;
 }
 
 export default function RouteOptimizationPage({
@@ -36,8 +37,9 @@ export default function RouteOptimizationPage({
   onTrafficModelChange,
   isRoutePlannerOpen = true,
   setIsRoutePlannerOpen,
-  onOpenMathDoc,
-  onRoutesComputed
+  onOpenMathDoc: _onOpenMathDoc,
+  onRoutesComputed,
+  onRoutingStatusChange
 }: RouteOptimizationPageProps) {
   const [sourceQuery, setSourceQuery] = useState('Gachibowli, Hyderabad');
   const [destQuery, setDestQuery] = useState('Secunderabad, Hyderabad');
@@ -214,6 +216,10 @@ export default function RouteOptimizationPage({
       setRecommendedRoute(qgaResult);
       setAlternativeRoutes(allRoutes);
       if (onRoutesComputed) onRoutesComputed(allRoutes);
+      if (onRoutingStatusChange) {
+        const providerLabel = qgaResult.routingEngine === 'stadia' ? 'Stadia Maps' : 'OSRM Fallback';
+        onRoutingStatusChange(providerLabel, true);
+      }
       setIsSingleRouteLimited(singleLimited);
       setActiveSelectedRouteKey('QGA');
       setActiveManeuverIndex(0);
@@ -229,13 +235,16 @@ export default function RouteOptimizationPage({
       if (currentReqId === requestIdRef.current) {
         console.error('Route calculation error:', err);
         setErrorMsg(err.message || 'Failed to calculate route. Please try another destination.');
+        if (onRoutingStatusChange) {
+          onRoutingStatusChange('Routing Offline', false);
+        }
       }
     } finally {
       if (currentReqId === requestIdRef.current) {
         setIsOptimizing(false);
       }
     }
-  }, [sourceQuery, destQuery, sourceLoc, destLoc, trafficModel, weights, vehicleMode, departureTime, onRoutesComputed]);
+  }, [sourceQuery, destQuery, sourceLoc, destLoc, trafficModel, weights, vehicleMode, departureTime, onRoutesComputed, onRoutingStatusChange]);
 
   // Initial and reactive optimization on traffic, weight, vehicle mode, or departure time changes
   useEffect(() => {
