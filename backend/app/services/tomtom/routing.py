@@ -20,6 +20,7 @@ VEHICLE_CO2_FACTOR: dict[VehicleMode, float] = {
     "car": CO2_KG_PER_VEH_KM,
     "motorcycle": 0.065,
     "truck": 0.38,
+    "walk": 0.0,
 }
 
 # Map Meridian priority selector to TomTom routeType parameter.

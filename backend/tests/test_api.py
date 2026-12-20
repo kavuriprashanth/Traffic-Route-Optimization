@@ -276,6 +276,117 @@ def test_route_proxy_valhalla_costing_stadia_fallback_and_osrm_fallback(tmp_path
     assert bad_coord.status_code == 422
 
 
+def test_walk_routes_use_pedestrian_valhalla_without_driving_fallbacks(tmp_path: Path) -> None:
+    shape = _encode_polyline(
+        [(17.4401, 78.3489), (17.4452, 78.3654), (17.4504, 78.3808)]
+    )
+    seen_requests: list[tuple[str, str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(
+            (request.url.host, request.url.path, request.url.params.get("api_key"))
+        )
+        if request.url.host != "api.stadiamaps.com":
+            return httpx.Response(500, text="Unexpected vehicle-only provider request")
+
+        body = json.loads(request.content.decode("utf-8"))
+        assert body["costing"] == "pedestrian"
+        return httpx.Response(
+            200,
+            json={
+                "trip": {
+                    "summary": {"length": 1.5, "time": 900.0},
+                    "legs": [
+                        {
+                            "shape": shape,
+                            "maneuvers": [
+                                {
+                                    "instruction": "Walk east on a pedestrian path",
+                                    "length": 0.75,
+                                    "time": 450.0,
+                                },
+                                {
+                                    "instruction": "Continue to your destination",
+                                    "length": 0.75,
+                                    "time": 450.0,
+                                },
+                            ],
+                        }
+                    ],
+                }
+            },
+        )
+
+    app = create_app(
+        _make_settings(
+            tmp_path,
+            tomtom_api_key="tomtom-server-key",
+            stadia_api_key="stadia-server-key",
+        ),
+        routing_transport=httpx.MockTransport(handler),
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/api/v1/alternatives",
+        json={
+            "origin": {"lat": 17.4401, "lng": 78.3489},
+            "destination": {"lat": 17.4504, "lng": 78.3808},
+            "mode": "walk",
+            "max_alternatives": 0,
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["mode"] == "walk"
+    assert result["primary_provider"] == "stadia_valhalla"
+    assert result["routes"][0]["costing_used"] == "pedestrian"
+    assert result["routes"][0]["duration_min"] == 15.0
+    assert result["routes"][0]["delay_min"] == 0.0
+    assert result["routes"][0]["co2_kg"] == 0.0
+    assert (
+        "pedestrian access depends on provider map data"
+        in result["routes"][0]["warnings"][0].lower()
+    )
+    assert ("api.stadiamaps.com", "/route/v1", "stadia-server-key") in seen_requests
+    assert not any(
+        host == "tomtom.example.test" and path.startswith("/routing/1/calculateRoute/")
+        for host, path, _ in seen_requests
+    )
+    assert not any(host == "osrm.example.test" for host, _, _ in seen_requests)
+
+
+def test_walk_routes_fail_clearly_without_pedestrian_provider(tmp_path: Path) -> None:
+    seen_requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(request.url.host)
+        return httpx.Response(500)
+
+    app = create_app(
+        _make_settings(tmp_path, tomtom_api_key="tomtom-server-key"),
+        routing_transport=httpx.MockTransport(handler),
+    )
+    client = TestClient(app)
+    payload = {
+        "origin": {"lat": 17.4401, "lng": 78.3489},
+        "destination": {"lat": 17.4504, "lng": 78.3808},
+        "mode": "walk",
+    }
+
+    unavailable = client.post("/api/v1/route", json=payload)
+    assert unavailable.status_code == 503
+    assert "configure a valhalla provider" in unavailable.json()["detail"].lower()
+    assert seen_requests == []
+
+    offline = client.post(
+        "/api/v1/route",
+        json={**payload, "prefer_local_graph": True},
+    )
+    assert offline.status_code == 400
+    assert "disable local graph mode" in offline.json()["detail"].lower()
+
+
 def test_simulation_and_incident_crud_affect_bpr_metrics(tmp_path: Path) -> None:
     app = create_app(_make_settings(tmp_path))
     client = TestClient(app)

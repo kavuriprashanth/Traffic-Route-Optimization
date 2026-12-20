@@ -6,6 +6,7 @@ import {
   VEHICLE_MODES,
   HONEST_LABELS,
 } from '../src/lib/constants.js';
+import { getActiveStepIndex, getRouteProgress } from '../src/lib/navigation.js';
 import {
   classifyCongestion,
   formatDurationMinutes,
@@ -45,8 +46,25 @@ test('vehicle modes map cleanly to backend Valhalla costing names', () => {
       ['car', 'auto'],
       ['motorcycle', 'motorcycle'],
       ['truck', 'truck'],
+      ['walk', 'pedestrian'],
     ]
   );
+});
+
+test('walking navigation progress projects GPS position onto route geometry', () => {
+  const progress = getRouteProgress(
+    { lat: 17.4401, lng: 78.3539 },
+    [
+      [17.4401, 78.3489],
+      [17.4401, 78.3589],
+    ]
+  );
+
+  assert.ok(progress);
+  assert.ok(progress.distanceAlongKm > 0.5 && progress.distanceAlongKm < 0.6);
+  assert.ok(progress.distanceFromRouteM < 1);
+  assert.equal(getActiveStepIndex([{ distance_km: 0.4 }, { distance_km: 0.8 }], 0.5), 1);
+  assert.equal(getActiveStepIndex([], 0.5), -1);
 });
 
 test('honesty labels clearly state simulated BPR and classical CPU execution', () => {
