@@ -22,3 +22,11 @@ def test_health_root_alias_matches_v1() -> None:
     v1_res = client.get("/api/v1/health")
     assert root_res.status_code == 200
     assert root_res.json() == v1_res.json()
+
+
+def test_root_get_and_head_return_200() -> None:
+    get_res = client.get("/")
+    head_res = client.head("/")
+    assert get_res.status_code == 200
+    assert get_res.json()["health"] == "/api/v1/health"
+    assert head_res.status_code == 200

@@ -36,8 +36,11 @@ def _encode_polyline(coords: list[tuple[float, float]], precision: int = 6) -> s
 
 def _make_settings(tmp_path: Path, **overrides) -> Settings:
     defaults = {
-        "app_version": "0.3.0-test",
+        "app_version": "0.4.0-test",
         "allowed_origins": ["http://localhost:5173"],
+        "tomtom_api_key": "",
+        "tomtom_base_url": "https://tomtom.example.test",
+        "traffic_refresh_seconds": 60,
         "valhalla_url": "",
         "stadia_api_key": "",
         "osrm_url": "https://osrm.example.test",

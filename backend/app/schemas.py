@@ -7,9 +7,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 VehicleMode = Literal["car", "motorcycle", "truck"]
+RoutePriority = Literal["fastest", "shortest", "low_congestion", "eco", "balanced"]
 NetworkId = Literal["sioux_falls", "hyderabad"]
 SolverName = Literal["DIJKSTRA", "ASTAR", "CGA", "QIGA", "QUBO"]
 WeatherPreset = Literal["clear", "rain", "heavy_rain", "fog"]
+DataSourceTag = Literal["LIVE", "ESTIMATED", "MODELLED", "UNAVAILABLE"]
 
 WEATHER_PRESET_FACTORS: dict[str, float] = {
     "clear": 1.0,
@@ -28,6 +30,7 @@ class RouteRequest(BaseModel):
     origin: LatLng
     destination: LatLng
     mode: VehicleMode = "car"
+    priority: RoutePriority = "fastest"
     origin_label: str | None = Field(default=None, max_length=160)
     destination_label: str | None = Field(default=None, max_length=160)
     max_alternatives: int = Field(default=2, ge=0, le=3)
@@ -52,17 +55,26 @@ class RouteSegmentCongestion(BaseModel):
     state: Literal["free", "moderate", "heavy", "severe"]
     color: str
     has_incident: bool = False
+    source: DataSourceTag = "MODELLED"
 
 
 class RouteOption(BaseModel):
     id: str
     label: str
     is_selected_default: bool = False
+    recommended: bool = False
+    rank: int = 1
+    optimization_score: float = 0.0
+    selection_reason: str | None = None
+    incident_exposure_count: int = 0
     provider: str
     data_source_label: str
     costing_used: str
     costing_note: str | None = None
-    traffic_mode: Literal["simulated_bpr"] = "simulated_bpr"
+    traffic_mode: Literal["live_tomtom", "simulated_bpr"] = "simulated_bpr"
+    live_traffic_applied: bool = False
+    traffic_delay_source: str | None = None
+    data_sources: dict[str, DataSourceTag] = Field(default_factory=dict)
     distance_km: float
     base_duration_min: float
     duration_min: float
@@ -78,13 +90,18 @@ class RouteOption(BaseModel):
 
 
 class RouteResponse(BaseModel):
-    traffic_mode: Literal["simulated_bpr"] = "simulated_bpr"
+    traffic_mode: Literal["live_tomtom", "simulated_bpr"] = "simulated_bpr"
+    live_traffic_applied: bool = False
+    provider_status: str | None = None
+    priority: RoutePriority = "fastest"
     provider_chain_attempted: list[str]
     primary_provider: str
     mode: VehicleMode
     simulation_hour: float
     weather_factor: float
     active_incident_count: int
+    live_incident_count: int = 0
+    attribution: str = "© OpenStreetMap contributors"
     routes: list[RouteOption]
     request_id: int | None = None
 

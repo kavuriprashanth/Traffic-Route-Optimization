@@ -23,6 +23,8 @@ from app.schemas import (
 from app.services.benchmark_service import execute_benchmark
 from app.services.geocoding_proxy import GeocodingError, GeocodingProxy
 from app.services.routing_proxy import RoutingProxy
+from app.services.tomtom.client import TomTomClient
+from app.services.tomtom.live_manager import LiveTrafficManager
 from app.services.traffic_state import TrafficStateManager
 from app.storage import RunStore
 from graph.loader import SUPPORTED_NETWORKS, load_network
@@ -33,12 +35,23 @@ def create_app(
     *,
     routing_transport: httpx.BaseTransport | None = None,
     geocoding_transport: httpx.BaseTransport | None = None,
+    tomtom_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     cfg = settings or load_settings()
     traffic_manager = TrafficStateManager()
-    routing_proxy = RoutingProxy(cfg, traffic_manager, transport=routing_transport)
-    geocoding_proxy = GeocodingProxy(cfg, transport=geocoding_transport)
     run_store = RunStore(cfg.db_path)
+    tomtom_client = TomTomClient(cfg, transport=tomtom_transport or routing_transport)
+    live_manager = LiveTrafficManager(cfg, tomtom_client, traffic_manager, run_store)
+    routing_proxy = RoutingProxy(
+        cfg,
+        traffic_manager,
+        transport=routing_transport,
+        tomtom_client=tomtom_client,
+        live_incidents_provider=lambda: live_manager.incidents.fetch_incidents(
+            force_refresh=False, max_items=150
+        ),
+    )
+    geocoding_proxy = GeocodingProxy(cfg, transport=geocoding_transport)
 
     app = FastAPI(
         title="Meridian API",
@@ -68,6 +81,7 @@ def create_app(
     # Expose services on app.state for clean testability.
     app.state.settings = cfg
     app.state.traffic_manager = traffic_manager
+    app.state.live_manager = live_manager
     app.state.routing_proxy = routing_proxy
     app.state.geocoding_proxy = geocoding_proxy
     app.state.run_store = run_store
@@ -78,14 +92,16 @@ def create_app(
             "status": "healthy",
             "service": "meridian-api",
             "version": cfg.app_version,
-            "traffic_mode": "simulated_bpr",
+            "traffic_mode": "live_tomtom" if tomtom_client.is_configured else "simulated_bpr",
             "execution_mode": "classical_cpu",
             "providers_configured": {
+                "tomtom_live": tomtom_client.is_configured,
                 "valhalla_self_hosted": bool(cfg.valhalla_url),
                 "stadia_valhalla": bool(cfg.stadia_api_key),
                 "osrm_fallback": bool(cfg.osrm_url),
                 "local_hyderabad_graph": True,
             },
+            "refresh_seconds": cfg.traffic_refresh_seconds,
             "networks": {
                 nid: {
                     "coordinate_system": info["coordinate_system"],
@@ -94,6 +110,18 @@ def create_app(
                 }
                 for nid, info in networks.items()
             },
+        }
+
+    @app.api_route("/", methods=["GET", "HEAD"], tags=["system"], summary="Service root metadata")
+    def root_info() -> dict:
+        return {
+            "service": "meridian-api",
+            "version": cfg.app_version,
+            "status": "healthy",
+            "health": "/api/v1/health",
+            "docs": "/docs",
+            "traffic_mode": "simulated_bpr",
+            "execution_mode": "classical_cpu",
         }
 
     @app.get("/health", tags=["system"], summary="Top-level health alias")
@@ -227,6 +255,30 @@ def create_app(
     def compute_alternatives(req: RouteRequest) -> RouteResponse:
         alt_req = req.model_copy(update={"max_alternatives": max(2, req.max_alternatives)})
         return _run_route(alt_req)
+
+    @app.get(
+        "/api/v1/live/status",
+        tags=["traffic"],
+        summary="Live traffic provider connection status (never exposes secrets)",
+    )
+    def live_status() -> dict:
+        return live_manager.get_status()
+
+    @app.get(
+        "/api/v1/live/traffic",
+        tags=["traffic"],
+        summary="Combined TomTom live flow/incidents, modelled BPR summary, and source tags",
+    )
+    def live_traffic() -> dict:
+        return live_manager.get_live_snapshot(force_refresh=False)
+
+    @app.post(
+        "/api/v1/live/refresh",
+        tags=["traffic"],
+        summary="Manually refresh TomTom live traffic observations (short cooldown enforced)",
+    )
+    def live_refresh() -> dict:
+        return live_manager.get_live_snapshot(force_refresh=True)
 
     @app.get(
         "/api/v1/simulate",

@@ -26,6 +26,9 @@ from app.schemas import (
     RouteSegmentCongestion,
     VehicleMode,
 )
+from app.services.route_optimizer import rank_and_explain_routes
+from app.services.tomtom.client import TomTomClient, TomTomError
+from app.services.tomtom.routing import TomTomRoutingService
 from app.services.traffic_state import TrafficStateManager
 from graph.loader import load_network
 from solvers.shortest_path import dijkstra_shortest_path
@@ -44,6 +47,7 @@ VEHICLE_CO2_FACTOR: dict[VehicleMode, float] = {
 }
 
 PROVIDER_LABELS: dict[str, str] = {
+    "tomtom_routing": "TomTom Routing API (live traffic)",
     "valhalla_self_hosted": "Valhalla (self-hosted)",
     "stadia_valhalla": "Stadia Maps Valhalla (server proxy)",
     "osrm_public": "OSRM fallback",
@@ -99,10 +103,15 @@ class RoutingProxy:
         traffic_manager: TrafficStateManager,
         *,
         transport: httpx.BaseTransport | None = None,
+        tomtom_client: TomTomClient | None = None,
+        live_incidents_provider=None,
     ) -> None:
         self.settings = settings
         self.traffic_manager = traffic_manager
         self.transport = transport
+        self.tomtom_client = tomtom_client or TomTomClient(settings, transport=transport)
+        self.tomtom_routing = TomTomRoutingService(self.tomtom_client)
+        self.live_incidents_provider = live_incidents_provider
 
     def _enrich_route(
         self,
@@ -146,6 +155,7 @@ class RoutingProxy:
                     state=status["state"],
                     color=status["color"],
                     has_incident=bool(status["has_incident"]),
+                    source="MODELLED",
                 )
             )
             idx = end_idx
@@ -173,6 +183,17 @@ class RoutingProxy:
             co2_kg=round(co2_kg, 2),
             mean_vc=round(mean_vc, 3),
             max_vc=round(max_vc, 3),
+            traffic_mode="simulated_bpr",
+            live_traffic_applied=False,
+            traffic_delay_source="MODELLED (simulated BPR overlay)",
+            data_sources={
+                "geometry": "LIVE" if provider != "hyderabad_osmnx_graph" else "MODELLED",
+                "duration": "MODELLED",
+                "delay": "MODELLED",
+                "congestion_overlay": "MODELLED",
+                "vc_ratio": "MODELLED",
+                "co2": "ESTIMATED",
+            },
             geometry=geometry,
             segments=segments,
             steps=steps,
@@ -436,9 +457,25 @@ class RoutingProxy:
         attempted: list[str] = []
         options: list[RouteOption] = []
         primary_provider = ""
+        provider_status: str | None = None
+        fallback_warnings: list[str] = []
 
         if not req.prefer_local_graph:
-            if self.settings.valhalla_url:
+            if self.tomtom_client.is_configured:
+                attempted.append("tomtom_routing")
+                try:
+                    options = self.tomtom_routing.compute_routes(req)
+                    primary_provider = "tomtom_routing"
+                except TomTomError as exc:
+                    provider_status = f"TomTom routing unavailable: {exc}"
+                    fallback_warnings.append(provider_status)
+                    options = []
+                except (httpx.HTTPError, ValueError, KeyError) as exc:
+                    provider_status = f"TomTom routing error: {exc}"
+                    fallback_warnings.append(provider_status)
+                    options = []
+
+            if not options and self.settings.valhalla_url:
                 attempted.append("valhalla_self_hosted")
                 try:
                     options = self._call_valhalla(
@@ -476,18 +513,48 @@ class RoutingProxy:
             options = self._call_local_graph(req)
             primary_provider = "hyderabad_osmnx_graph"
 
-        # Compute overlap percentage against the primary route for distinctness transparency.
+        live_incidents: list[dict[str, Any]] = []
+        if self.live_incidents_provider is not None:
+            try:
+                inc_res = self.live_incidents_provider()
+                live_incidents = inc_res.get("incidents") or []
+            except Exception:
+                live_incidents = []
+        modelled_incidents = self.traffic_manager.list_incidents("hyderabad")
+
+        options = rank_and_explain_routes(
+            options,
+            priority=req.priority,
+            live_incidents=live_incidents,
+            modelled_incidents=modelled_incidents,
+        )
+
+        if fallback_warnings and options:
+            options[0].warnings = list(dict.fromkeys([*fallback_warnings, *options[0].warnings]))
+
+        # Compute overlap percentage against the recommended route for distinctness transparency.
         if len(options) > 1:
             prim_geom = options[0].geometry
             for opt in options[1:]:
                 opt.overlap_with_primary_pct = _compute_overlap_pct(prim_geom, opt.geometry)
 
+        is_live = primary_provider == "tomtom_routing"
         return RouteResponse(
+            traffic_mode="live_tomtom" if is_live else "simulated_bpr",
+            live_traffic_applied=is_live,
+            provider_status=provider_status,
+            priority=req.priority,
             provider_chain_attempted=attempted,
             primary_provider=primary_provider,
             mode=req.mode,
             simulation_hour=self.traffic_manager.hour,
             weather_factor=self.traffic_manager.weather_factor,
-            active_incident_count=len(self.traffic_manager.list_incidents("hyderabad")),
+            active_incident_count=len(modelled_incidents),
+            live_incident_count=len(live_incidents),
+            attribution=(
+                "Traffic & routing © TomTom · Map © OpenStreetMap contributors"
+                if is_live
+                else "© OpenStreetMap contributors"
+            ),
             routes=options,
         )
