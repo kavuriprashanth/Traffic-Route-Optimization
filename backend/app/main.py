@@ -96,6 +96,18 @@ def create_app(
             },
         }
 
+    @app.api_route("/", methods=["GET", "HEAD"], tags=["system"], summary="Service root metadata")
+    def root_info() -> dict:
+        return {
+            "service": "meridian-api",
+            "version": cfg.app_version,
+            "status": "healthy",
+            "health": "/api/v1/health",
+            "docs": "/docs",
+            "traffic_mode": "simulated_bpr",
+            "execution_mode": "classical_cpu",
+        }
+
     @app.get("/health", tags=["system"], summary="Top-level health alias")
     def health_root() -> dict:
         return _health_payload()
