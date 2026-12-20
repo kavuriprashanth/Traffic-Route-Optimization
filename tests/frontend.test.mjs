@@ -18,6 +18,11 @@ import {
   formatCo2Kg,
   buildCsv,
 } from '../src/lib/dataHelpers.js';
+import {
+  SOLVER_OPTIONS,
+  NETWORK_OPTIONS,
+  mergeConvergenceSeries,
+} from '../src/lib/labConstants.js';
 
 test('navigation defines the six Meridian pages in order', () => {
   assert.deepEqual(
@@ -86,4 +91,25 @@ test('dataHelpers formats clock hours, CO2, and escapes CSV cells', () => {
 
   const csv = buildCsv(['Name', 'Note'], [['Route 1', 'Has, "quotes"']]);
   assert.equal(csv, 'Name,Note\nRoute 1,"Has, ""quotes"""');
+});
+
+test('labConstants exposes honest network coordinate systems and merges convergence series', () => {
+  assert.equal(SOLVER_OPTIONS.length, 5);
+  assert.equal(
+    NETWORK_OPTIONS.find((n) => n.id === 'sioux_falls')?.coordinateSystem,
+    'schematic'
+  );
+  assert.equal(
+    NETWORK_OPTIONS.find((n) => n.id === 'hyderabad')?.coordinateSystem,
+    'wgs84'
+  );
+  const merged = mergeConvergenceSeries({
+    CGA: [{ step: 0, best_tstt: 200 }, { step: 2, best_tstt: 150 }],
+    QIGA: [{ step: 0, best_tstt: 200 }, { step: 1, best_tstt: 170 }],
+  });
+  assert.deepEqual(merged, [
+    { step: 0, CGA: 200, QIGA: 200 },
+    { step: 1, QIGA: 170 },
+    { step: 2, CGA: 150 },
+  ]);
 });
