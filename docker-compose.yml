@@ -1,5 +1,4 @@
 services:
-  # React + Vite Frontend (runs in user's browser, so VITE_API_BASE_URL targets host-mapped port)
   frontend:
     build:
       context: .
@@ -8,7 +7,6 @@ services:
       - "5173:5173"
     environment:
       - VITE_API_BASE_URL=${VITE_API_BASE_URL:-http://localhost:8000}
-      - BACKEND_INTERNAL_URL=http://backend:8000
     volumes:
       - ./src:/app/src
       - ./public:/app/public
@@ -16,45 +14,26 @@ services:
       backend:
         condition: service_healthy
 
-  # Python / FastAPI Routing & Scientific Engine
   backend:
     build:
-      context: ./python_engine
+      context: ./backend
       dockerfile: Dockerfile
     ports:
       - "8000:8000"
     environment:
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
-      # Planned PostGIS connection string (current FastAPI graph runs in-memory)
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-change_me_local_dev}@db:5432/${POSTGRES_DB:-traffic_optimization}
+      - VALHALLA_URL=${VALHALLA_URL:-}
+      - STADIA_API_KEY=${STADIA_API_KEY:-}
+      - OSRM_URL=${OSRM_URL:-https://router.project-osrm.org}
+      - NOMINATIM_URL=${NOMINATIM_URL:-https://nominatim.openstreetmap.org}
+      - NOMINATIM_USER_AGENT=${NOMINATIM_USER_AGENT:-MeridianRouteLab/0.1}
     volumes:
-      - ./python_engine:/app
-    depends_on:
-      db:
-        condition: service_healthy
+      - ./backend/app:/app/app
+      - ./backend/graph:/app/graph
+      - ./backend/solvers:/app/solvers
+      - ./backend/data:/app/data
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')\""]
       interval: 15s
       timeout: 5s
       retries: 5
-
-  # Planned PostgreSQL / PostGIS Spatial Database
-  db:
-    image: postgis/postgis:16-3.4
-    ports:
-      - "5432:5432"
-    environment:
-      - POSTGRES_USER=${POSTGRES_USER:-postgres}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-change_me_local_dev}
-      - POSTGRES_DB=${POSTGRES_DB:-traffic_optimization}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./database/schema:/docker-entrypoint-initdb.d
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-traffic_optimization}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-volumes:
-  pgdata:
