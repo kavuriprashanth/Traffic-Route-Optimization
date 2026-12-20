@@ -258,6 +258,7 @@ def create_app(
         req: SimulateUpdateRequest,
         network_id: str = Query(default="hyderabad"),
         include_segments: bool = Query(default=False),
+        max_segments: int = Query(default=1000, ge=50, le=3000),
     ) -> dict:
         if network_id not in SUPPORTED_NETWORKS:
             raise HTTPException(status_code=404, detail=f"Unsupported network_id {network_id!r}.")
@@ -272,6 +273,7 @@ def create_app(
         return traffic_manager.get_snapshot(
             network_id=network_id,
             include_segments=include_segments,
+            max_segments=max_segments,
         )
 
     @app.get("/api/v1/incidents", tags=["traffic"], summary="List active incidents")

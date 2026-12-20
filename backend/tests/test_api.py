@@ -324,6 +324,13 @@ def test_simulation_and_incident_crud_affect_bpr_metrics(tmp_path: Path) -> None
     ).json()
     assert any(seg["link_id"] == target_link and seg["has_incident"] for seg in snap["segments"])
 
+    post_snap = client.post(
+        "/api/v1/simulate",
+        params={"network_id": "hyderabad", "include_segments": "true", "max_segments": 120},
+        json={"demand_multiplier": 1.3},
+    ).json()
+    assert len(post_snap["segments"]) == 120
+
     assert client.delete(f"/api/v1/incidents/{inc_id}").status_code == 200
     assert client.delete(f"/api/v1/incidents/{inc_id}").status_code == 404
     assert client.get("/api/v1/incidents").json()["count"] == 0

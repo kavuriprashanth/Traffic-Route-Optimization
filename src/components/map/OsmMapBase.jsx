@@ -74,6 +74,7 @@ export function IncidentMarker({ incident, onClear }) {
 export default function OsmMapBase({
   center = HYDERABAD_CENTER,
   zoom = 12,
+  preferCanvas = false,
   className = 'h-full w-full',
   children,
 }) {
@@ -81,6 +82,7 @@ export default function OsmMapBase({
     <MapContainer
       center={center}
       zoom={zoom}
+      preferCanvas={preferCanvas}
       className={className}
       scrollWheelZoom
     >
