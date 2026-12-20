@@ -9,6 +9,12 @@ services:
     envVars:
       - key: ALLOWED_ORIGINS
         sync: false
+      - key: TOMTOM_API_KEY
+        sync: false
+      - key: TOMTOM_BASE_URL
+        value: https://api.tomtom.com
+      - key: TRAFFIC_REFRESH_SECONDS
+        value: "60"
       - key: VALHALLA_URL
         sync: false
       - key: STADIA_API_KEY

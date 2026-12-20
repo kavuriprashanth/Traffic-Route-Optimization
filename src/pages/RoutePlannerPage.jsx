@@ -1,6 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CircleMarker, Polyline, Tooltip } from 'react-leaflet';
-import { ArrowUpDown, ChevronDown, ChevronUp, Crosshair, Navigation } from 'lucide-react';
+import {
+  ArrowUpDown,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  MapPin,
+  Navigation,
+} from 'lucide-react';
 import OsmMapBase, {
   FitBounds,
   IncidentMarker,
@@ -9,15 +16,21 @@ import OsmMapBase, {
 } from '../components/map/OsmMapBase.jsx';
 import PlaceSearchInput from '../components/planner/PlaceSearchInput.jsx';
 import DataBadge from '../components/common/DataBadge.jsx';
-import {
-  computeAlternatives,
-  fetchIncidents,
-  fetchSimulation,
-} from '../api/client.js';
+import SourceTag from '../components/common/SourceTag.jsx';
+import { computeAlternatives } from '../api/client.js';
 import { useGpsTracker } from '../hooks/useGpsTracker.js';
+import { useLiveTraffic } from '../hooks/liveTrafficContext.js';
 import { CONGESTION_BANDS, HYDERABAD_CENTER, VEHICLE_MODES } from '../lib/constants.js';
 import { formatDistanceKm, formatDurationMinutes } from '../lib/formatters.js';
-import { formatClockHour, formatCo2Kg } from '../lib/dataHelpers.js';
+import { formatCo2Kg } from '../lib/dataHelpers.js';
+
+const PRIORITY_OPTIONS = [
+  { id: 'fastest', label: 'Fastest' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'low_congestion', label: 'Low congestion' },
+  { id: 'shortest', label: 'Shortest' },
+  { id: 'eco', label: 'Eco (CO₂)' },
+];
 
 const DEFAULT_ORIGIN = {
   id: 'hub:gachibowli',
@@ -38,56 +51,29 @@ const DEFAULT_DEST = {
 };
 
 export default function RoutePlannerPage() {
+  const live = useLiveTraffic();
+  const gps = useGpsTracker();
+
   const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
   const [destination, setDestination] = useState(DEFAULT_DEST);
   const [mode, setMode] = useState('car');
+  const [priority, setPriority] = useState('fastest');
   const [preferLocalGraph, setPreferLocalGraph] = useState(false);
-  const [showCongestion, setShowCongestion] = useState(true);
+
+  // Layer visibility toggles
+  const [showTrafficFlow, setShowTrafficFlow] = useState(true);
+  const [showIncidents, setShowIncidents] = useState(true);
+  const [showAlternatives, setShowAlternatives] = useState(true);
+  const [stepsOpen, setStepsOpen] = useState(false);
+
   const [pickTarget, setPickTarget] = useState(null);
   const [controlsOpen, setControlsOpen] = useState(true);
   const [resultsOpen, setResultsOpen] = useState(true);
-  const [stepsOpen, setStepsOpen] = useState(false);
 
   const [routeData, setRouteData] = useState(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [incidents, setIncidents] = useState([]);
-  const [simInfo, setSimInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-
-  const gps = useGpsTracker();
-
-  const loadContext = useCallback(async () => {
-    try {
-      const [incRes, simRes] = await Promise.all([
-        fetchIncidents('hyderabad'),
-        fetchSimulation({ network_id: 'hyderabad' }),
-      ]);
-      setIncidents(incRes.incidents || []);
-      setSimInfo(simRes);
-    } catch {
-      // Context fetch is non-fatal; explicit error appears on routing call.
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      fetchIncidents('hyderabad'),
-      fetchSimulation({ network_id: 'hyderabad' }),
-    ])
-      .then(([incRes, simRes]) => {
-        if (!active) return;
-        setIncidents(incRes.incidents || []);
-        setSimInfo(simRes);
-      })
-      .catch(() => {
-        // Non-fatal on initial load; routing call displays explicit errors.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const handleFindRoutes = async (event) => {
     if (event) event.preventDefault();
@@ -104,13 +90,13 @@ export default function RoutePlannerPage() {
         origin_label: origin.short_name || origin.name,
         destination_label: destination.short_name || destination.name,
         mode,
+        priority,
         max_alternatives: 2,
         prefer_local_graph: preferLocalGraph,
       });
       setRouteData(res);
       setSelectedIndex(0);
       setResultsOpen(true);
-      loadContext();
     } catch (err) {
       setError(err.message || 'Unable to compute routes.');
     } finally {
@@ -140,6 +126,9 @@ export default function RoutePlannerPage() {
 
   const routes = routeData?.routes || [];
   const selectedRoute = routes[selectedIndex] || routes[0] || null;
+  const flowSegments = live.data?.flow_segments || [];
+  const liveIncidents = live.data?.live_incidents || [];
+  const modelledIncidents = live.data?.modelled_incidents || [];
 
   const fitPositions = useMemo(() => {
     if (selectedRoute?.geometry?.length >= 2) return selectedRoute.geometry;
@@ -150,40 +139,57 @@ export default function RoutePlannerPage() {
   }, [selectedRoute, origin, destination]);
 
   return (
-    <div className="relative h-[calc(100vh-53px)] w-full md:h-screen">
-      <OsmMapBase center={HYDERABAD_CENTER} zoom={12} className="h-full w-full">
+    <div className="relative h-[calc(100vh-56px)] w-full">
+      <OsmMapBase center={HYDERABAD_CENTER} zoom={12} className="h-full w-full" preferCanvas>
         <MapClickHandler onClick={handleMapClick} />
         <FitBounds positions={fitPositions} />
         {gps.tracking && gps.position && (
           <RecenterMap center={[gps.position.lat, gps.position.lng]} zoom={14} />
         )}
 
-        {/* Unselected alternative routes (grey) */}
-        {routes.map((route, idx) => {
-          if (idx === selectedIndex) return null;
-          return (
+        {/* Optional live TomTom flow corridor overlay */}
+        {showTrafficFlow &&
+          flowSegments.map((seg) => (
             <Polyline
-              key={route.id}
-              positions={route.geometry}
-              pathOptions={{ color: '#64748B', weight: 4.5, opacity: 0.72 }}
-              eventHandlers={{ click: () => setSelectedIndex(idx) }}
+              key={`flow-${seg.id}`}
+              positions={seg.coordinates}
+              pathOptions={{ color: seg.color, weight: 3.5, opacity: 0.55 }}
             >
               <Tooltip sticky>
-                {route.label}: {formatDurationMinutes(route.duration_min)} ·{' '}
-                {formatDistanceKm(route.distance_km)}
+                <span className="font-sans text-[12px]">
+                  {seg.name}: {seg.current_speed_kmh} / {seg.free_flow_speed_kmh} km/h (LIVE)
+                </span>
               </Tooltip>
             </Polyline>
-          );
-        })}
+          ))}
 
-        {/* Selected route (blue casing + optional BPR segment congestion) */}
+        {/* Unselected alternative routes */}
+        {showAlternatives &&
+          routes.map((route, idx) => {
+            if (idx === selectedIndex) return null;
+            return (
+              <Polyline
+                key={route.id}
+                positions={route.geometry}
+                pathOptions={{ color: '#64748B', weight: 4.5, opacity: 0.78 }}
+                eventHandlers={{ click: () => setSelectedIndex(idx) }}
+              >
+                <Tooltip sticky>
+                  {route.label}: {formatDurationMinutes(route.duration_min)} ·{' '}
+                  {formatDistanceKm(route.distance_km)}
+                </Tooltip>
+              </Polyline>
+            );
+          })}
+
+        {/* Selected route with segment congestion overlay */}
         {selectedRoute && (
           <>
             <Polyline
               positions={selectedRoute.geometry}
-              pathOptions={{ color: '#1A73E8', weight: showCongestion ? 8 : 5.5, opacity: 0.9 }}
+              pathOptions={{ color: '#1A73E8', weight: showTrafficFlow ? 8.5 : 5.5, opacity: 0.92 }}
             />
-            {showCongestion &&
+            {showTrafficFlow &&
               selectedRoute.segments.map((seg, idx) => (
                 <Polyline
                   key={`${selectedRoute.id}-seg-${idx}`}
@@ -192,8 +198,7 @@ export default function RoutePlannerPage() {
                 >
                   <Tooltip sticky>
                     <span className="font-sans text-[12px]">
-                      {seg.road_name || 'Road segment'} · V/C {seg.vc_ratio.toFixed(2)} (
-                      {seg.state}, simulated BPR)
+                      {seg.road_name || 'Route segment'} · {seg.state} ({seg.source})
                     </span>
                   </Tooltip>
                 </Polyline>
@@ -231,28 +236,43 @@ export default function RoutePlannerPage() {
           </CircleMarker>
         )}
 
-        {incidents.map((inc) => (
-          <IncidentMarker key={inc.id} incident={inc} />
-        ))}
+        {showIncidents &&
+          liveIncidents.slice(0, 40).map((inc) => (
+            <IncidentMarker
+              key={`live-${inc.id}`}
+              incident={{
+                id: inc.id,
+                lat: inc.lat,
+                lng: inc.lng,
+                label: `[LIVE] ${inc.category}: ${inc.label}`,
+                road_name: inc.road_name,
+                capacity_multiplier: inc.is_closure ? 0 : 0.5,
+              }}
+            />
+          ))}
+
+        {showIncidents &&
+          modelledIncidents.map((inc) => (
+            <IncidentMarker key={`mod-${inc.id}`} incident={inc} />
+          ))}
       </OsmMapBase>
 
-      {/* Top-left floating route search panel */}
-      <div className="absolute top-3 left-3 z-[1000] w-[336px] max-w-[calc(100vw-24px)] rounded-panel border border-border bg-surface shadow-sm">
-        <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
-          <div>
+      {/* Top-left floating route controls panel */}
+      <div className="absolute top-3 left-3 z-[1000] max-h-[calc(100%-24px)] w-[348px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-panel border border-border bg-surface shadow-sm">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
+          <div className="min-w-0">
             <h1 className="text-[15px] font-semibold leading-tight text-ink">Route Planner</h1>
-            <p className="text-[11px] text-muted">
-              Simulated BPR
-              {simInfo
-                ? ` · ${formatClockHour(simInfo.hour)} · weather ${Math.round(simInfo.weather_factor * 100)}%`
-                : ''}
+            <p className="truncate text-[11px] text-muted">
+              {routeData?.live_traffic_applied
+                ? 'TomTom live traffic-aware routing'
+                : 'Uses TomTom live traffic when available'}
             </p>
           </div>
           <button
             type="button"
             aria-label={controlsOpen ? 'Collapse route controls' : 'Expand route controls'}
             onClick={() => setControlsOpen((o) => !o)}
-            className="rounded-control border border-border p-1 text-muted hover:bg-page hover:text-ink"
+            className="shrink-0 rounded-control border border-border p-1 text-muted hover:bg-page hover:text-ink"
           >
             {controlsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
@@ -260,53 +280,60 @@ export default function RoutePlannerPage() {
 
         {controlsOpen && (
           <form onSubmit={handleFindRoutes} className="space-y-3 p-3.5">
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <PlaceSearchInput
                 label="Origin"
-                placeholder="Search hub or place..."
+                placeholder="Search hub or address..."
                 value={origin}
                 onSelect={setOrigin}
                 onClear={() => setOrigin(null)}
               />
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
+
+              {/* Spaced controls — fixes previous concatenated "Pin originPin dest" defect */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setPickTarget((t) => (t === 'origin' ? null : 'origin'))}
-                    className={`rounded-control border px-2 py-0.5 text-[11px] font-medium ${
+                    className={`inline-flex items-center gap-1 rounded-control border px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
                       pickTarget === 'origin'
                         ? 'border-accent bg-accent-soft text-accent'
-                        : 'border-border text-muted hover:text-ink'
+                        : 'border-border bg-surface text-muted hover:bg-page hover:text-ink'
                     }`}
                   >
-                    {pickTarget === 'origin' ? 'Click map for origin' : 'Pin origin'}
+                    <MapPin size={11} />
+                    {pickTarget === 'origin' ? 'Click map…' : 'Origin pin'}
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       setPickTarget((t) => (t === 'destination' ? null : 'destination'))
                     }
-                    className={`rounded-control border px-2 py-0.5 text-[11px] font-medium ${
+                    className={`inline-flex items-center gap-1 rounded-control border px-2 py-1 text-[11px] font-medium whitespace-nowrap ${
                       pickTarget === 'destination'
                         ? 'border-accent bg-accent-soft text-accent'
-                        : 'border-border text-muted hover:text-ink'
+                        : 'border-border bg-surface text-muted hover:bg-page hover:text-ink'
                     }`}
                   >
-                    {pickTarget === 'destination' ? 'Click map for dest' : 'Pin dest'}
+                    <MapPin size={11} />
+                    {pickTarget === 'destination' ? 'Click map…' : 'Dest pin'}
                   </button>
                 </div>
+
                 <button
                   type="button"
                   onClick={handleSwap}
                   aria-label="Swap origin and destination"
-                  className="inline-flex items-center gap-1 rounded-control border border-border px-2 py-0.5 text-[11px] font-medium text-muted hover:bg-page hover:text-ink"
+                  className="inline-flex items-center gap-1 rounded-control border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:bg-page hover:text-ink whitespace-nowrap"
                 >
-                  <ArrowUpDown size={12} /> Swap
+                  <ArrowUpDown size={11} />
+                  <span>Swap</span>
                 </button>
               </div>
+
               <PlaceSearchInput
                 label="Destination"
-                placeholder="Search hub or place..."
+                placeholder="Search hub or address..."
                 value={destination}
                 onSelect={setDestination}
                 onClear={() => setDestination(null)}
@@ -315,7 +342,7 @@ export default function RoutePlannerPage() {
 
             <div>
               <span className="mb-1 block text-[12px] font-medium text-muted">Vehicle mode</span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
                 {VEHICLE_MODES.map((m) => (
                   <button
                     key={m.id}
@@ -334,6 +361,27 @@ export default function RoutePlannerPage() {
               </div>
             </div>
 
+            <div>
+              <label
+                htmlFor="planner-priority-select"
+                className="mb-1 block text-[12px] font-medium text-muted"
+              >
+                Optimization priority
+              </label>
+              <select
+                id="planner-priority-select"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                className="w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-[13px] text-ink"
+              >
+                {PRIORITY_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <label className="flex items-center gap-2 text-[12px] text-muted">
               <input
                 type="checkbox"
@@ -344,33 +392,80 @@ export default function RoutePlannerPage() {
               Use local Hyderabad graph only (offline)
             </label>
 
-            <div className="flex items-center gap-2">
+            {/* Distinct spaced action buttons — fixes previous concatenated "Find routesGPS" defect */}
+            <div className="flex items-center gap-2.5 pt-0.5">
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-2 text-[13px] font-medium text-white hover:bg-[#1558B0] disabled:opacity-60"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-2 text-[13px] font-medium text-white hover:bg-accent-hover disabled:opacity-60 whitespace-nowrap"
               >
                 <Navigation size={14} />
-                {loading ? 'Routing...' : 'Find routes'}
+                <span>{loading ? 'Routing…' : 'Find routes'}</span>
               </button>
               <button
                 type="button"
                 onClick={gps.tracking ? gps.stop : gps.start}
                 aria-pressed={gps.tracking}
-                className={`inline-flex items-center gap-1 rounded-control border px-2.5 py-2 text-[12px] font-medium ${
+                className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-control border px-3 py-2 text-[12px] font-medium whitespace-nowrap ${
                   gps.tracking
-                    ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
-                    : 'border-border bg-surface text-muted hover:bg-page hover:text-ink'
+                    ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E] dark:bg-[#042F2E] dark:text-[#2DD4BF]'
+                    : 'border-border bg-surface text-ink hover:bg-page'
                 }`}
               >
                 <Crosshair size={14} />
-                {gps.tracking ? 'Stop GPS' : 'GPS'}
+                <span>{gps.tracking ? 'Stop GPS' : 'GPS'}</span>
               </button>
             </div>
 
-            {gps.error && <p className="text-[12px] text-[#B91C1C]">GPS: {gps.error}</p>}
+            {/* Map layer toggles */}
+            <div className="border-t border-border pt-2.5">
+              <p className="mb-1.5 text-[11px] font-medium text-muted">Map layers</p>
+              <div className="grid grid-cols-2 gap-1.5 text-[12px] text-ink">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={showTrafficFlow}
+                    onChange={(e) => setShowTrafficFlow(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  Traffic flow
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={showIncidents}
+                    onChange={(e) => setShowIncidents(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  Incidents
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={showAlternatives}
+                    onChange={(e) => setShowAlternatives(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  Alternatives
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={stepsOpen}
+                    onChange={(e) => setStepsOpen(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  Directions
+                </label>
+              </div>
+            </div>
+
+            {gps.error && <p className="text-[12px] text-[#B91C1C] dark:text-[#F87171]">GPS: {gps.error}</p>}
             {error && (
-              <p role="alert" className="rounded-control border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[12px] text-[#B91C1C]">
+              <p
+                role="alert"
+                className="rounded-control border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[12px] text-[#B91C1C] dark:border-[#991B1B] dark:bg-[#450A0A] dark:text-[#FCA5A5]"
+              >
                 {error}
               </p>
             )}
@@ -378,17 +473,18 @@ export default function RoutePlannerPage() {
         )}
       </div>
 
-      {/* Top-right floating comparison & turn-by-turn panel */}
+      {/* Top-right floating comparison, explainability & turn-by-turn panel */}
       {routeData && routes.length > 0 && (
-        <div className="absolute top-3 right-3 z-[1000] max-h-[calc(100%-24px)] w-[370px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-panel border border-border bg-surface shadow-sm">
-          <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+        <div className="absolute top-3 right-3 z-[1000] max-h-[calc(100%-24px)] w-[380px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-panel border border-border bg-surface shadow-sm">
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
             <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-ink">
-                {routes.length} {routes.length === 1 ? 'route' : 'routes'} found
-              </p>
-              <p className="truncate text-[11px] text-muted">
-                Source: {routeData.primary_provider} · simulated BPR
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-[13px] font-semibold text-ink">
+                  {routes.length} {routes.length === 1 ? 'route' : 'routes'}
+                </p>
+                <SourceTag source={routeData.live_traffic_applied ? 'LIVE' : 'MODELLED'} />
+              </div>
+              <p className="truncate text-[11px] text-muted">{routeData.attribution}</p>
             </div>
             <button
               type="button"
@@ -402,35 +498,43 @@ export default function RoutePlannerPage() {
 
           {resultsOpen && (
             <div className="space-y-3 p-3.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <DataBadge tone="accent">{selectedRoute?.provider}</DataBadge>
-                <label className="flex items-center gap-1.5 text-[12px] text-muted">
-                  <input
-                    type="checkbox"
-                    checked={showCongestion}
-                    onChange={(e) => setShowCongestion(e.target.checked)}
-                    className="accent-accent"
-                  />
-                  BPR colors
-                </label>
+                <DataBadge>{selectedRoute?.costing_used}</DataBadge>
+                <span className="text-[11px] text-muted">
+                  Score: <strong className="text-ink">{selectedRoute?.optimization_score}/100</strong>
+                </span>
               </div>
 
+              {selectedRoute?.selection_reason && (
+                <div className="rounded-control border border-accent-border bg-accent-soft px-3 py-2 text-[12px] text-ink">
+                  <p className="font-semibold text-accent mb-0.5">
+                    {selectedRoute.recommended ? 'Why this route was recommended' : 'Route comparison'}
+                  </p>
+                  <p className="leading-snug">{selectedRoute.selection_reason}</p>
+                </div>
+              )}
+
+              {selectedRoute?.costing_note && (
+                <p className="text-[11px] text-muted">{selectedRoute.costing_note}</p>
+              )}
+
               {selectedRoute?.warnings?.length > 0 && (
-                <div className="rounded-control border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E]">
-                  {selectedRoute.warnings[0]}
+                <div className="rounded-control border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E] dark:border-[#854D0E] dark:bg-[#422006]/60 dark:text-[#FDE68A]">
+                  {selectedRoute.warnings.join(' ')}
                 </div>
               )}
 
               <div className="overflow-x-auto rounded-control border border-border">
                 <table className="w-full text-left text-[12px]">
-                  <thead className="border-b border-border bg-page text-[11px] font-medium text-muted">
+                  <thead className="border-b border-border bg-surface-muted text-[11px] font-medium text-muted">
                     <tr>
                       <th className="px-2.5 py-1.5">Route</th>
-                      <th className="px-2 py-1.5">Time</th>
+                      <th className="px-2 py-1.5">ETA</th>
                       <th className="px-2 py-1.5">Delay</th>
                       <th className="px-2 py-1.5">Dist</th>
+                      <th className="px-2 py-1.5">Inc.</th>
                       <th className="px-2 py-1.5">CO₂</th>
-                      <th className="px-2 py-1.5">Ovrlp</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -445,7 +549,7 @@ export default function RoutePlannerPage() {
                           }`}
                         >
                           <td className="px-2.5 py-2 font-medium text-ink">
-                            {idx === 0 ? 'Primary' : `Alt ${idx}`}
+                            {r.recommended ? 'Best' : `Alt ${idx}`}
                           </td>
                           <td className="px-2 py-2 tabular-nums">
                             {formatDurationMinutes(r.duration_min)}
@@ -457,10 +561,10 @@ export default function RoutePlannerPage() {
                             {r.distance_km.toFixed(1)} km
                           </td>
                           <td className="px-2 py-2 tabular-nums text-muted">
-                            {formatCo2Kg(r.co2_kg)}
+                            {r.incident_exposure_count}
                           </td>
                           <td className="px-2 py-2 tabular-nums text-muted">
-                            {idx === 0 ? '—' : `${Math.round(r.overlap_with_primary_pct)}%`}
+                            {formatCo2Kg(r.co2_kg)}
                           </td>
                         </tr>
                       );
@@ -475,7 +579,7 @@ export default function RoutePlannerPage() {
                   onClick={() => setStepsOpen((o) => !o)}
                   className="flex w-full items-center justify-between text-[12px] font-semibold text-ink"
                 >
-                  <span>Turn-by-turn directions ({selectedRoute?.steps?.length || 0})</span>
+                  <span>Directions ({selectedRoute?.steps?.length || 0})</span>
                   {stepsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
                 {stepsOpen && selectedRoute?.steps?.length > 0 && (
@@ -502,12 +606,12 @@ export default function RoutePlannerPage() {
       )}
 
       {/* Bottom-left floating legend */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-[1000] hidden flex-wrap items-center gap-3 rounded-control border border-border bg-surface/95 px-3 py-1.5 text-[12px] text-ink shadow-sm sm:flex">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-[1000] hidden flex-wrap items-center gap-3 rounded-control border border-border bg-surface/95 px-3 py-1.5 text-[12px] text-ink shadow-sm md:flex">
         <span className="inline-flex items-center gap-1.5">
           <span className="inline-block h-1 w-4 rounded bg-accent" /> Selected
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-1 w-4 rounded bg-chart-slate" /> Alternative
+          <span className="inline-block h-1 w-4 rounded bg-chart-slate" /> Alt
         </span>
         {CONGESTION_BANDS.map((band) => (
           <span key={band.id} className="inline-flex items-center gap-1.5">

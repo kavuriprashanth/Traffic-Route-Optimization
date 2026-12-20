@@ -65,8 +65,64 @@ class RunStore:
                     max_vc REAL NOT NULL,
                     hour REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS traffic_observations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    recorded_at TEXT NOT NULL,
+                    avg_speed_kmh REAL NOT NULL,
+                    free_flow_speed_kmh REAL NOT NULL,
+                    congestion_index REAL NOT NULL,
+                    observed_segments INTEGER NOT NULL,
+                    live_incident_count INTEGER NOT NULL,
+                    provider TEXT NOT NULL
+                );
                 """
             )
+
+    def save_traffic_observation(
+        self,
+        *,
+        recorded_at: str,
+        avg_speed_kmh: float,
+        free_flow_speed_kmh: float,
+        congestion_index: float,
+        observed_segments: int,
+        live_incident_count: int,
+        provider: str = "tomtom",
+    ) -> int:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO traffic_observations (
+                    recorded_at, avg_speed_kmh, free_flow_speed_kmh,
+                    congestion_index, observed_segments, live_incident_count, provider
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    recorded_at,
+                    float(avg_speed_kmh),
+                    float(free_flow_speed_kmh),
+                    float(congestion_index),
+                    int(observed_segments),
+                    int(live_incident_count),
+                    provider,
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def list_traffic_observations(self, limit: int = 48) -> list[dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT recorded_at, avg_speed_kmh, free_flow_speed_kmh,
+                       congestion_index, observed_segments, live_incident_count, provider
+                FROM traffic_observations
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in reversed(rows)]
 
     def save_benchmark_run(self, payload: dict[str, Any]) -> int:
         now = datetime.now(timezone.utc).isoformat()

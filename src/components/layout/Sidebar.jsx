@@ -1,7 +1,11 @@
 import { NavLink } from 'react-router-dom';
-import { NAV_ITEMS, HONEST_LABELS } from '../../lib/constants.js';
+import { NAV_ITEMS } from '../../lib/constants.js';
+import { useLiveTraffic } from '../../hooks/liveTrafficContext.js';
 
 export default function Sidebar({ isOpen, onNavigate }) {
+  const { connectionState } = useLiveTraffic();
+  const isLive = connectionState === 'live' || connectionState === 'partial';
+
   return (
     <aside
       aria-label="Primary navigation"
@@ -11,11 +15,11 @@ export default function Sidebar({ isOpen, onNavigate }) {
         isOpen ? 'translate-x-0' : '-translate-x-full',
       ].join(' ')}
     >
-      <div className="px-5 pt-6 pb-5">
+      <div className="flex h-14 items-center px-5 border-b border-border">
         <span className="text-[18px] font-semibold tracking-tight text-ink">Meridian</span>
       </div>
 
-      <nav className="flex-1 space-y-0.5 px-3">
+      <nav className="flex-1 space-y-0.5 px-3 py-4">
         {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.path}
@@ -37,7 +41,11 @@ export default function Sidebar({ isOpen, onNavigate }) {
       </nav>
 
       <div className="border-t border-border px-5 py-4">
-        <p className="text-[12px] leading-snug text-muted">{HONEST_LABELS.trafficModel}.</p>
+        <p className="text-[12px] leading-snug text-muted">
+          {isLive
+            ? 'Live TomTom feed active with BPR modelling layer.'
+            : 'Simulated BPR model when live feed is unavailable.'}
+        </p>
       </div>
     </aside>
   );

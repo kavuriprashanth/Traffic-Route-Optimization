@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { fetchNetwork } from '../../api/client.js';
+import { useTheme } from '../../hooks/themeContext.js';
 
 /**
  * Renders schematic networks (such as Sioux Falls TNTP, coordinate_system="schematic")
  * as an SVG diagram so they are NEVER plotted on a geographic street map.
  */
 export default function SchematicNetworkDiagram({ networkId = 'sioux_falls' }) {
+  const { isDark } = useTheme();
   const [net, setNet] = useState(null);
   const [error, setError] = useState(null);
 
@@ -94,7 +96,7 @@ export default function SchematicNetworkDiagram({ networkId = 'sioux_falls' }) {
                 y1={a.py}
                 x2={b.px}
                 y2={b.py}
-                stroke="#94A3B8"
+                stroke={isDark ? '#475569' : '#94A3B8'}
                 strokeWidth="1.5"
               />
             );
@@ -107,8 +109,8 @@ export default function SchematicNetworkDiagram({ networkId = 'sioux_falls' }) {
                   cx={p.px}
                   cy={p.py}
                   r="9"
-                  fill="#FFFFFF"
-                  stroke="#1A73E8"
+                  fill={isDark ? '#111827' : '#FFFFFF'}
+                  stroke={isDark ? '#3B82F6' : '#1A73E8'}
                   strokeWidth="1.5"
                 />
                 <text
@@ -117,7 +119,7 @@ export default function SchematicNetworkDiagram({ networkId = 'sioux_falls' }) {
                   textAnchor="middle"
                   fontSize="9"
                   fontWeight="600"
-                  fill="#1F2937"
+                  fill={isDark ? '#F1F5F9' : '#1F2937'}
                   fontFamily="Inter, sans-serif"
                 >
                   {node.id}

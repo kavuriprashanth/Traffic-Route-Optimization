@@ -150,3 +150,15 @@ export function fetchRunById(runId, baseUrl = DEFAULT_BASE_URL) {
 export function fetchAnalyticsSummary(baseUrl = DEFAULT_BASE_URL) {
   return apiRequest('/api/v1/analytics/summary', {}, baseUrl);
 }
+
+export function fetchLiveStatus(baseUrl = DEFAULT_BASE_URL) {
+  return apiRequest('/api/v1/live/status', { timeoutMs: 8000 }, baseUrl);
+}
+
+export function fetchLiveTraffic(baseUrl = DEFAULT_BASE_URL) {
+  return apiRequest('/api/v1/live/traffic', { timeoutMs: 20000 }, baseUrl);
+}
+
+export function refreshLiveTraffic(baseUrl = DEFAULT_BASE_URL) {
+  return apiRequest('/api/v1/live/refresh', { method: 'POST', timeoutMs: 25000 }, baseUrl);
+}

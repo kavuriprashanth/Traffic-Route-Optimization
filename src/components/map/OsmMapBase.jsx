@@ -60,7 +60,7 @@ export function IncidentMarker({ incident, onClear }) {
             <button
               type="button"
               onClick={() => onClear(incident.id)}
-              className="mt-1 rounded-control border border-border bg-surface px-2 py-0.5 text-[12px] font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+              className="mt-1 rounded-control border border-border bg-surface px-2 py-0.5 text-[12px] font-medium text-[#B91C1C] hover:bg-[#FEF2F2] dark:text-[#F87171] dark:hover:bg-[#450A0A]"
             >
               Clear incident
             </button>

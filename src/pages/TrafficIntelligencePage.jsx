@@ -15,6 +15,7 @@ import {
 import PageHeader from '../components/layout/PageHeader.jsx';
 import Panel from '../components/common/Panel.jsx';
 import DataBadge from '../components/common/DataBadge.jsx';
+import SourceTag from '../components/common/SourceTag.jsx';
 import StatusNotice from '../components/common/StatusNotice.jsx';
 import OsmMapBase, { IncidentMarker } from '../components/map/OsmMapBase.jsx';
 import {
@@ -24,6 +25,8 @@ import {
   fetchSimulation,
   updateSimulation,
 } from '../api/client.js';
+import { useLiveTraffic } from '../hooks/liveTrafficContext.js';
+import { useTheme } from '../hooks/themeContext.js';
 import { CONGESTION_BANDS, HYDERABAD_CENTER } from '../lib/constants.js';
 import { formatClockHour } from '../lib/dataHelpers.js';
 
@@ -51,6 +54,9 @@ function presetFromFactor(factor) {
 }
 
 export default function TrafficIntelligencePage() {
+  const { chartColors } = useTheme();
+  const live = useLiveTraffic();
+
   const hourInputId = useId();
   const demandInputId = useId();
   const weatherInputId = useId();
@@ -64,7 +70,10 @@ export default function TrafficIntelligencePage() {
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState(null);
 
-  // Local control drafts (kept synced with server response on update)
+  const [showLiveLayer, setShowLiveLayer] = useState(true);
+  const [showBprLayer, setShowBprLayer] = useState(false);
+  const [showLiveIncidents, setShowLiveIncidents] = useState(true);
+
   const [selectedLinkId, setSelectedLinkId] = useState('');
   const [incidentType, setIncidentType] = useState('lane_closure');
   const [incidentLabel, setIncidentLabel] = useState('Lane closure');
@@ -86,7 +95,7 @@ export default function TrafficIntelligencePage() {
       })
       .catch((err) => {
         if (!active) return;
-        setError(err.message || 'Unable to load simulated BPR traffic state.');
+        setError(err.message || 'Unable to load traffic simulation state.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -106,11 +115,8 @@ export default function TrafficIntelligencePage() {
         max_segments: MAX_MAP_SEGMENTS,
       });
       setSim(next);
-      if (!selectedLinkId && next.segments?.[0]?.link_id) {
-        setSelectedLinkId(next.segments[0].link_id);
-      }
     } catch (err) {
-      setError(err.message || 'Failed to update simulation.');
+      setError(err.message || 'Failed to update BPR model.');
     } finally {
       setUpdating(false);
     }
@@ -123,12 +129,13 @@ export default function TrafficIntelligencePage() {
       max_segments: MAX_MAP_SEGMENTS,
     });
     setSim(next);
+    live.refresh(false);
   };
 
   const handleAddIncident = async (event) => {
     event.preventDefault();
     if (!selectedLinkId) {
-      setIncFeedback('Select or click a road segment on the map first.');
+      setIncFeedback('Select or click a BPR road segment first.');
       return;
     }
     setUpdating(true);
@@ -143,7 +150,7 @@ export default function TrafficIntelligencePage() {
         capacity_multiplier: capacityPct / 100,
       });
       await refreshSnapshot();
-      setIncFeedback('Incident applied to shared Hyderabad BPR graph.');
+      setIncFeedback('Modelled incident applied to shared Hyderabad BPR graph.');
     } catch (err) {
       setError(err.message || 'Failed to add incident.');
     } finally {
@@ -153,7 +160,6 @@ export default function TrafficIntelligencePage() {
 
   const handleDeleteIncident = async (incidentId) => {
     setUpdating(true);
-    setError(null);
     try {
       await deleteIncident(incidentId);
       await refreshSnapshot();
@@ -166,7 +172,6 @@ export default function TrafficIntelligencePage() {
 
   const handleClearAll = async () => {
     setUpdating(true);
-    setError(null);
     try {
       await clearIncidents('hyderabad');
       await refreshSnapshot();
@@ -177,40 +182,76 @@ export default function TrafficIntelligencePage() {
     }
   };
 
+  const liveData = live.data;
+  const flowSegments = liveData?.flow_segments || [];
+  const liveIncidents = liveData?.live_incidents || [];
   const currentHourLabel = sim ? `${String(Math.floor(sim.hour)).padStart(2, '0')}:00` : '17:00';
   const weatherPreset = sim ? presetFromFactor(sim.weather_factor) : 'clear';
+  const hasLive = flowSegments.length > 0;
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Traffic Intelligence"
-        subtitle="Congestion heatmap, incidents and trends. Source and model version always visible."
-        badge="Simulated BPR model"
+        subtitle="TomTom live flow speeds & incidents alongside the complementary modelled BPR layer."
+        badge={hasLive ? 'LIVE TomTom + MODELLED BPR' : 'MODELLED BPR'}
       />
 
       {error && (
-        <StatusNotice tone="warning" title="Traffic simulation error">
+        <StatusNotice tone="warning" title="Traffic intelligence error">
           {error}
         </StatusNotice>
       )}
 
       {!error && loading && !sim && (
-        <StatusNotice tone="neutral" title="Loading simulated BPR network">
-          Fetching Hyderabad arterial segments, 24 h curve, and active incidents...
+        <StatusNotice tone="neutral" title="Loading network layers">
+          Fetching Hyderabad live probes and modelled BPR segments…
         </StatusNotice>
       )}
 
       {sim && (
         <>
-          {/* Compact simulation controls bar */}
           <section
-            aria-label="Simulation controls"
+            aria-label="Layer and BPR controls"
             className="flex flex-wrap items-end gap-4 rounded-panel border border-border bg-surface px-4 py-3"
           >
-            <div className="min-w-[180px] flex-1">
+            <div className="space-y-1">
+              <p className="text-[11px] font-medium text-muted">Layers</p>
+              <div className="flex flex-wrap items-center gap-3 text-[12px] text-ink">
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={showLiveLayer}
+                    onChange={(e) => setShowLiveLayer(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  Live flow
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={showLiveIncidents}
+                    onChange={(e) => setShowLiveIncidents(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  Live incidents ({liveIncidents.length})
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={showBprLayer}
+                    onChange={(e) => setShowBprLayer(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  BPR model overlay
+                </label>
+              </div>
+            </div>
+
+            <div className="min-w-[160px] flex-1">
               <div className="mb-1 flex items-center justify-between text-[12px]">
                 <label htmlFor={hourInputId} className="font-medium text-muted">
-                  Time of day
+                  BPR hour
                 </label>
                 <span className="font-semibold tabular-nums text-ink">
                   {formatClockHour(sim.hour)}
@@ -228,15 +269,15 @@ export default function TrafficIntelligencePage() {
               />
             </div>
 
-            <div className="w-[164px]">
+            <div className="w-[155px]">
               <label htmlFor={weatherInputId} className="mb-1 block text-[12px] font-medium text-muted">
-                Weather
+                BPR weather (modelled)
               </label>
               <select
                 id={weatherInputId}
                 value={weatherPreset}
                 onChange={(e) => applySimUpdate({ weather_preset: e.target.value })}
-                className="w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-[13px] text-ink"
+                className="w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-[12px] text-ink"
               >
                 {WEATHER_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -246,10 +287,10 @@ export default function TrafficIntelligencePage() {
               </select>
             </div>
 
-            <div className="min-w-[150px]">
+            <div className="min-w-[130px]">
               <div className="mb-1 flex items-center justify-between text-[12px]">
                 <label htmlFor={demandInputId} className="font-medium text-muted">
-                  Demand scale
+                  BPR demand
                 </label>
                 <span className="font-semibold tabular-nums text-ink">
                   {sim.demand_multiplier.toFixed(1)}×
@@ -266,71 +307,81 @@ export default function TrafficIntelligencePage() {
                 className="w-full accent-accent"
               />
             </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { label: '09:00', h: 9.0 },
-                { label: '13:30', h: 13.5 },
-                { label: '17:30', h: 17.5 },
-                { label: '02:00', h: 2.0 },
-              ].map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  disabled={updating}
-                  onClick={() => applySimUpdate({ hour: preset.h })}
-                  className={`rounded-control border px-2 py-1 text-[12px] font-medium tabular-nums ${
-                    Math.abs(sim.hour - preset.h) < 0.05
-                      ? 'border-accent bg-accent-soft text-accent'
-                      : 'border-border bg-surface text-muted hover:bg-page hover:text-ink'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
           </section>
 
-          {/* Concept-board 2-column layout: ~65% map left / ~35% stacked cards right */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             <section className="relative overflow-hidden rounded-panel border border-border bg-surface lg:col-span-8">
               <div className="h-[540px] w-full lg:h-[640px]">
                 <OsmMapBase center={HYDERABAD_CENTER} zoom={12} preferCanvas>
-                  {sim.segments.map((seg) => (
-                    <Polyline
-                      key={seg.link_id}
-                      positions={seg.coordinates}
-                      pathOptions={{
-                        color: seg.color,
-                        weight:
-                          seg.link_id === selectedLinkId
-                            ? 6
-                            : seg.has_incident
-                              ? 5.5
-                              : 3.5,
-                        opacity: seg.link_id === selectedLinkId ? 1 : 0.85,
-                      }}
-                      eventHandlers={{
-                        click: () => {
-                          setSelectedLinkId(seg.link_id);
-                          setIncFeedback(`Selected ${seg.road_name || seg.link_id} for incident placement.`);
-                        },
-                      }}
-                    >
-                      <LeafletTooltip sticky>
-                        <div className="font-sans text-[12px]">
-                          <p className="font-semibold">{seg.road_name || seg.link_id}</p>
-                          <p>
-                            V/C {seg.vc_ratio.toFixed(2)} ({seg.state}) · {seg.travel_time_min.toFixed(2)} min
-                          </p>
-                          <p className="text-muted">Click segment to target incident</p>
-                        </div>
-                      </LeafletTooltip>
-                    </Polyline>
-                  ))}
+                  {showBprLayer &&
+                    sim.segments.map((seg) => (
+                      <Polyline
+                        key={seg.link_id}
+                        positions={seg.coordinates}
+                        pathOptions={{
+                          color: seg.color,
+                          weight: seg.link_id === selectedLinkId ? 5.5 : 3,
+                          opacity: seg.link_id === selectedLinkId ? 1 : 0.65,
+                        }}
+                        eventHandlers={{
+                          click: () => {
+                            setSelectedLinkId(seg.link_id);
+                            setIncFeedback(
+                              `Selected ${seg.road_name || seg.link_id} for modelled incident.`
+                            );
+                          },
+                        }}
+                      >
+                        <LeafletTooltip sticky>
+                          <div className="font-sans text-[12px]">
+                            <p className="font-semibold">{seg.road_name || seg.link_id}</p>
+                            <p>
+                              BPR V/C {seg.vc_ratio.toFixed(2)} ({seg.state}) · MODELLED
+                            </p>
+                          </div>
+                        </LeafletTooltip>
+                      </Polyline>
+                    ))}
+
+                  {showLiveLayer &&
+                    flowSegments.map((seg) => (
+                      <Polyline
+                        key={`live-${seg.id}`}
+                        positions={seg.coordinates}
+                        pathOptions={{ color: seg.color, weight: 5.5, opacity: 0.92 }}
+                      >
+                        <LeafletTooltip sticky>
+                          <div className="font-sans text-[12px]">
+                            <p className="font-semibold">{seg.name}</p>
+                            <p>
+                              Speed {seg.current_speed_kmh} / {seg.free_flow_speed_kmh} km/h (LIVE)
+                            </p>
+                            <p>
+                              Est. V/C: {seg.estimated_vc ?? '—'} (ESTIMATED) · Volume: UNAVAILABLE
+                            </p>
+                          </div>
+                        </LeafletTooltip>
+                      </Polyline>
+                    ))}
+
+                  {showLiveIncidents &&
+                    liveIncidents.slice(0, 60).map((inc) => (
+                      <IncidentMarker
+                        key={`live-inc-${inc.id}`}
+                        incident={{
+                          id: inc.id,
+                          lat: inc.lat,
+                          lng: inc.lng,
+                          label: `[LIVE] ${inc.category}: ${inc.label}`,
+                          road_name: `${inc.road_name} (${Math.round(inc.delay_s / 60)} min delay)`,
+                          capacity_multiplier: inc.is_closure ? 0 : 0.5,
+                        }}
+                      />
+                    ))}
+
                   {sim.incidents.map((inc) => (
                     <IncidentMarker
-                      key={inc.id}
+                      key={`mod-${inc.id}`}
                       incident={inc}
                       onClear={handleDeleteIncident}
                     />
@@ -338,12 +389,12 @@ export default function TrafficIntelligencePage() {
                 </OsmMapBase>
               </div>
 
-              {/* Top-left floating pill matching concept board */}
               <div className="pointer-events-none absolute top-3 left-3 z-[1000] rounded-control border border-border bg-surface/95 px-2.5 py-1 text-[12px] font-medium text-muted shadow-sm">
-                Simulated BPR model - not a live feed
+                {showLiveLayer && hasLive
+                  ? `TomTom LIVE flow (${flowSegments.length} probes) · ${liveData.stale ? 'STALE CACHE' : 'Active'}`
+                  : 'Modelled BPR layer — enable Live flow if TomTom key is set'}
               </div>
 
-              {/* Bottom-left floating legend matching concept board */}
               <div className="pointer-events-none absolute bottom-3 left-3 z-[1000] flex flex-wrap items-center gap-3 rounded-control border border-border bg-surface/95 px-3 py-1.5 text-[12px] text-ink shadow-sm">
                 {CONGESTION_BANDS.map((band) => (
                   <span key={band.id} className="inline-flex items-center gap-1.5">
@@ -363,49 +414,98 @@ export default function TrafficIntelligencePage() {
               </div>
             </section>
 
-            {/* Right column stack matching concept board */}
             <div className="flex flex-col gap-4 lg:col-span-4">
               <Panel
-                title="Congestion index, 24 h"
+                title="Live corridor speeds"
+                bodyClassName="p-0"
+                action={<SourceTag source={hasLive ? (liveData.stale ? 'STALE' : 'LIVE') : 'UNAVAILABLE'} />}
+              >
+                {flowSegments.length === 0 ? (
+                  <p className="px-4 py-4 text-[12px] text-muted">
+                    {liveData?.message || 'No live TomTom flow observations available.'}
+                  </p>
+                ) : (
+                  <div className="max-h-[210px] overflow-y-auto">
+                    <table className="w-full text-left text-[12px]">
+                      <thead className="sticky top-0 border-b border-border bg-surface-muted font-medium text-muted">
+                        <tr>
+                          <th className="px-3 py-2">Corridor</th>
+                          <th className="px-2 py-2 text-right">Speed</th>
+                          <th className="px-2 py-2 text-right">FF</th>
+                          <th className="px-3 py-2 text-right">Est. V/C</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {flowSegments.map((seg) => (
+                          <tr key={seg.id} className="hover:bg-page/60">
+                            <td className="max-w-[130px] truncate px-3 py-1.5 text-ink" title={seg.name}>
+                              {seg.name}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+                              {seg.current_speed_kmh}
+                            </td>
+                            <td className="px-2 py-1.5 text-right tabular-nums text-muted">
+                              {seg.free_flow_speed_kmh}
+                            </td>
+                            <td className="px-3 py-1.5 text-right">
+                              <DataBadge tone={seg.state}>
+                                {seg.estimated_vc != null ? seg.estimated_vc.toFixed(2) : '—'}
+                              </DataBadge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Panel>
+
+              <Panel
+                title="BPR congestion index, 24 h"
                 action={
-                  <span className="text-[12px] font-medium text-muted tabular-nums">
-                    peak {sim.peak_hour}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted tabular-nums">
+                      peak {sim.peak_hour}
+                    </span>
+                    <SourceTag source="MODELLED" />
+                  </div>
                 }
               >
-                <div className="h-[155px] w-full">
+                <div className="h-[140px] w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart
                       data={sim.trend_24h}
                       margin={{ top: 6, right: 8, bottom: 0, left: -24 }}
                     >
-                      <CartesianGrid stroke="#E3E8EE" vertical={false} />
+                      <CartesianGrid stroke={chartColors.grid} vertical={false} />
                       <XAxis
                         dataKey="label"
                         interval={5}
-                        tick={{ fill: '#5B6675', fontSize: 11 }}
+                        tick={{ fill: chartColors.tick, fontSize: 11 }}
                         tickLine={false}
-                        axisLine={{ stroke: '#E3E8EE' }}
+                        axisLine={{ stroke: chartColors.grid }}
                       />
                       <YAxis
                         domain={[0, 100]}
-                        tick={{ fill: '#5B6675', fontSize: 11 }}
+                        tick={{ fill: chartColors.tick, fontSize: 11 }}
                         tickLine={false}
                         axisLine={false}
                       />
                       <ReferenceLine x={currentHourLabel} stroke="#64748B" strokeDasharray="3 3" />
                       <Tooltip
                         contentStyle={{
+                          backgroundColor: chartColors.tooltipBg,
                           borderRadius: '6px',
-                          border: '1px solid #E3E8EE',
+                          border: `1px solid ${chartColors.tooltipBorder}`,
+                          color: chartColors.tooltipText,
                           fontSize: '12px',
                         }}
                       />
                       <Line
                         type="monotone"
                         dataKey="congestion_index"
-                        name="Congestion index"
-                        stroke="#1A73E8"
+                        name="BPR index"
+                        stroke={chartColors.accent}
                         strokeWidth={2}
                         dot={false}
                       />
@@ -414,79 +514,43 @@ export default function TrafficIntelligencePage() {
                 </div>
               </Panel>
 
-              <Panel title="Road conditions" bodyClassName="p-0">
-                <div className="max-h-[200px] overflow-y-auto">
-                  <table className="w-full text-left text-[13px]">
-                    <thead className="sticky top-0 border-b border-border bg-surface text-[12px] font-medium text-muted">
-                      <tr>
-                        <th className="px-4 py-2">Road</th>
-                        <th className="px-2 py-2">State</th>
-                        <th className="px-4 py-2 text-right">V/C</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {sim.worst_corridors.slice(0, 6).map((row) => (
-                        <tr key={row.road} className="hover:bg-page/60">
-                          <td className="max-w-[160px] truncate px-4 py-2 text-ink" title={row.road}>
-                            {row.road}
-                          </td>
-                          <td className="px-2 py-2">
-                            <DataBadge tone={row.state}>
-                              {row.state.charAt(0).toUpperCase() + row.state.slice(1)}
-                            </DataBadge>
-                          </td>
-                          <td className="px-4 py-2 text-right tabular-nums text-ink">
-                            {row.vc_max.toFixed(2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
-
               <Panel
-                title="Incidents"
+                title="Modelled incidents (BPR)"
                 action={
-                  sim.incidents.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleClearAll}
-                      disabled={updating}
-                      className="text-[12px] font-medium text-[#B91C1C] hover:underline disabled:opacity-60"
-                    >
-                      Clear all
-                    </button>
-                  )
+                  <div className="flex items-center gap-2">
+                    <SourceTag source="MODELLED" />
+                    {sim.incidents.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearAll}
+                        disabled={updating}
+                        className="text-[12px] font-medium text-[#B91C1C] hover:underline dark:text-[#F87171]"
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
                 }
               >
-                {sim.incidents.length === 0 ? (
-                  <p className="mb-3 text-[12px] text-muted">
-                    No active incidents. Click any colored road segment on the map or pick one
-                    below to inject a capacity reduction.
-                  </p>
-                ) : (
-                  <ol className="mb-3 space-y-2 text-[13px]">
+                {sim.incidents.length > 0 && (
+                  <ol className="mb-3 space-y-1.5 text-[12px]">
                     {sim.incidents.map((inc, idx) => (
                       <li
                         key={inc.id}
-                        className="flex items-start justify-between gap-2 rounded-control border border-border bg-page/50 px-2.5 py-1.5"
+                        className="flex items-start justify-between gap-2 rounded-control border border-border bg-page/60 px-2.5 py-1.5"
                       >
                         <div className="min-w-0">
                           <p className="text-ink">
-                            {idx + 1}. {inc.label}, capacity set to{' '}
-                            {Math.round(inc.capacity_multiplier * 100)}%
+                            {idx + 1}. {inc.label} ({Math.round(inc.capacity_multiplier * 100)}% cap)
                           </p>
-                          <p className="truncate text-[11px] text-muted">
-                            {inc.road_name || inc.link_id}
-                          </p>
+                          <p className="truncate text-[11px] text-muted">{inc.road_name}</p>
                         </div>
                         <button
                           type="button"
                           aria-label={`Clear incident ${inc.label}`}
                           onClick={() => handleDeleteIncident(inc.id)}
                           disabled={updating}
-                          className="shrink-0 rounded p-1 text-muted hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
+                          className="shrink-0 rounded p-1 text-muted hover:text-[#B91C1C]"
                         >
                           <Trash2 size={13} />
                         </button>
@@ -495,13 +559,10 @@ export default function TrafficIntelligencePage() {
                   </ol>
                 )}
 
-                <form onSubmit={handleAddIncident} className="space-y-2 border-t border-border pt-3">
+                <form onSubmit={handleAddIncident} className="space-y-2">
                   <div>
-                    <label
-                      htmlFor={linkSelectId}
-                      className="mb-1 block text-[11px] font-medium text-muted"
-                    >
-                      Target segment (or click map)
+                    <label htmlFor={linkSelectId} className="mb-1 block text-[11px] font-medium text-muted">
+                      Segment
                     </label>
                     <select
                       id={linkSelectId}
@@ -511,11 +572,7 @@ export default function TrafficIntelligencePage() {
                     >
                       {selectedLinkId &&
                         !sim.segments.slice(0, 60).some((s) => s.link_id === selectedLinkId) && (
-                          <option value={selectedLinkId}>
-                            {(sim.segments.find((s) => s.link_id === selectedLinkId)?.road_name ||
-                              selectedLinkId)}{' '}
-                            ({selectedLinkId})
-                          </option>
+                          <option value={selectedLinkId}>{selectedLinkId}</option>
                         )}
                       {sim.segments.slice(0, 60).map((seg) => (
                         <option key={seg.link_id} value={seg.link_id}>
@@ -527,22 +584,19 @@ export default function TrafficIntelligencePage() {
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label
-                        htmlFor={incTypeId}
-                        className="mb-1 block text-[11px] font-medium text-muted"
-                      >
+                      <label htmlFor={incTypeId} className="mb-1 block text-[11px] font-medium text-muted">
                         Type
                       </label>
                       <select
                         id={incTypeId}
                         value={incidentType}
                         onChange={(e) => {
-                          const nextType = e.target.value;
-                          setIncidentType(nextType);
-                          const preset = INCIDENT_PRESETS.find((p) => p.id === nextType);
-                          if (preset) {
-                            setIncidentLabel(preset.label);
-                            setCapacityPct(preset.defaultCap);
+                          const next = e.target.value;
+                          setIncidentType(next);
+                          const p = INCIDENT_PRESETS.find((x) => x.id === next);
+                          if (p) {
+                            setIncidentLabel(p.label);
+                            setCapacityPct(p.defaultCap);
                           }
                         }}
                         className="w-full rounded-control border border-border bg-surface px-2 py-1.5 text-[12px] text-ink"
@@ -555,10 +609,7 @@ export default function TrafficIntelligencePage() {
                       </select>
                     </div>
                     <div>
-                      <label
-                        htmlFor={incLabelId}
-                        className="mb-1 block text-[11px] font-medium text-muted"
-                      >
+                      <label htmlFor={incLabelId} className="mb-1 block text-[11px] font-medium text-muted">
                         Label
                       </label>
                       <input
@@ -590,25 +641,20 @@ export default function TrafficIntelligencePage() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 pt-1">
                     <button
                       type="submit"
                       disabled={updating}
-                      className="inline-flex items-center gap-1 rounded-control bg-accent px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#1558B0] disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-control bg-accent px-3 py-1.5 text-[12px] font-medium text-white hover:bg-accent-hover disabled:opacity-60"
                     >
-                      <Plus size={13} /> Add incident
+                      <Plus size={13} />
+                      <span>Add incident</span>
                     </button>
-                    <Link
-                      to="/planner"
-                      className="text-[12px] font-medium text-accent hover:underline"
-                    >
-                      Verify re-routing →
+                    <Link to="/planner" className="text-[12px] font-medium text-accent hover:underline">
+                      Open Planner →
                     </Link>
                   </div>
-
-                  {incFeedback && (
-                    <p className="text-[11px] text-muted">{incFeedback}</p>
-                  )}
+                  {incFeedback && <p className="text-[11px] text-muted">{incFeedback}</p>}
                 </form>
               </Panel>
             </div>

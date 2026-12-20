@@ -115,7 +115,7 @@ export default function PlaceSearchInput({
           className="absolute top-full right-0 left-0 z-[1020] mt-1 max-h-52 overflow-y-auto rounded-control border border-border bg-surface shadow-sm"
         >
           {loading && <p className="px-3 py-2 text-[12px] text-muted">Searching...</p>}
-          {error && <p className="px-3 py-2 text-[12px] text-[#B91C1C]">{error}</p>}
+          {error && <p className="px-3 py-2 text-[12px] text-[#B91C1C] dark:text-[#FCA5A5]">{error}</p>}
           {!loading &&
             !error &&
             results.map((item) => (

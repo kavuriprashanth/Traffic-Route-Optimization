@@ -21,6 +21,7 @@ import DataBadge from '../components/common/DataBadge.jsx';
 import StatusNotice from '../components/common/StatusNotice.jsx';
 import SchematicNetworkDiagram from '../components/lab/SchematicNetworkDiagram.jsx';
 import { runComparison } from '../api/client.js';
+import { useTheme } from '../hooks/themeContext.js';
 import { HONEST_LABELS } from '../lib/constants.js';
 import {
   NETWORK_OPTIONS,
@@ -29,6 +30,7 @@ import {
 } from '../lib/labConstants.js';
 
 export default function AlgorithmComparisonPage() {
+  const { chartColors } = useTheme();
   const netId = useId();
   const fleetId = useId();
   const scaleId = useId();
@@ -265,7 +267,7 @@ export default function AlgorithmComparisonPage() {
           >
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[13px]">
-                <thead className="border-b border-border bg-page text-[12px] font-medium text-muted">
+                <thead className="border-b border-border bg-surface-muted text-[12px] font-medium text-muted">
                   <tr>
                     <th className="px-4 py-2.5">Solver</th>
                     <th className="px-3 py-2.5">Execution</th>
@@ -325,15 +327,15 @@ export default function AlgorithmComparisonPage() {
               <div className="h-[260px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={convergenceData} margin={{ top: 8, right: 12, bottom: 0, left: 6 }}>
-                    <CartesianGrid stroke="#E3E8EE" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="step"
-                      tick={{ fill: '#5B6675', fontSize: 11 }}
+                      tick={{ fill: chartColors.tick, fontSize: 11 }}
                       tickLine={false}
-                      axisLine={{ stroke: '#E3E8EE' }}
+                      axisLine={{ stroke: chartColors.grid }}
                     />
                     <YAxis
-                      tick={{ fill: '#5B6675', fontSize: 11 }}
+                      tick={{ fill: chartColors.tick, fontSize: 11 }}
                       tickLine={false}
                       axisLine={false}
                       width={70}
@@ -347,8 +349,10 @@ export default function AlgorithmComparisonPage() {
                     />
                     <Tooltip
                       contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
                         borderRadius: '6px',
-                        border: '1px solid #E3E8EE',
+                        border: `1px solid ${chartColors.tooltipBorder}`,
+                        color: chartColors.tooltipText,
                         fontSize: '12px',
                       }}
                     />
@@ -386,23 +390,25 @@ export default function AlgorithmComparisonPage() {
               <div className="h-[260px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={runtimeData} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
-                    <CartesianGrid stroke="#E3E8EE" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="algorithm"
-                      tick={{ fill: '#5B6675', fontSize: 11 }}
+                      tick={{ fill: chartColors.tick, fontSize: 11 }}
                       tickLine={false}
-                      axisLine={{ stroke: '#E3E8EE' }}
+                      axisLine={{ stroke: chartColors.grid }}
                     />
                     <YAxis
-                      tick={{ fill: '#5B6675', fontSize: 11 }}
+                      tick={{ fill: chartColors.tick, fontSize: 11 }}
                       tickLine={false}
                       axisLine={false}
                     />
                     <Tooltip
                       formatter={(value) => [`${Number(value).toFixed(2)} ms`, 'Runtime']}
                       contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
                         borderRadius: '6px',
-                        border: '1px solid #E3E8EE',
+                        border: `1px solid ${chartColors.tooltipBorder}`,
+                        color: chartColors.tooltipText,
                         fontSize: '12px',
                       }}
                     />

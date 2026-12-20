@@ -16,11 +16,13 @@ import KpiCard from '../components/common/KpiCard.jsx';
 import DataBadge from '../components/common/DataBadge.jsx';
 import StatusNotice from '../components/common/StatusNotice.jsx';
 import { fetchAnalyticsSummary } from '../api/client.js';
+import { useTheme } from '../hooks/themeContext.js';
 import { buildCsv, formatCo2Kg } from '../lib/dataHelpers.js';
 import { downloadCsv, downloadJson } from '../lib/download.js';
 import { SOLVER_COLOR_MAP } from '../lib/labConstants.js';
 
 export default function AnalyticsPage() {
+  const { chartColors } = useTheme();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -171,24 +173,26 @@ export default function AnalyticsPage() {
                       data={summary.solver_summary}
                       margin={{ top: 8, right: 12, bottom: 0, left: -12 }}
                     >
-                      <CartesianGrid stroke="#E3E8EE" strokeDasharray="3 3" vertical={false} />
+                      <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" vertical={false} />
                       <XAxis
                         dataKey="algorithm"
-                        tick={{ fill: '#5B6675', fontSize: 11 }}
+                        tick={{ fill: chartColors.tick, fontSize: 11 }}
                         tickLine={false}
-                        axisLine={{ stroke: '#E3E8EE' }}
+                        axisLine={{ stroke: chartColors.grid }}
                       />
                       <YAxis
                         tickFormatter={(v) => `${v}%`}
-                        tick={{ fill: '#5B6675', fontSize: 11 }}
+                        tick={{ fill: chartColors.tick, fontSize: 11 }}
                         tickLine={false}
                         axisLine={false}
                       />
                       <Tooltip
                         formatter={(val) => [`+${Number(val).toFixed(2)}%`, 'Mean gap to bound']}
                         contentStyle={{
+                          backgroundColor: chartColors.tooltipBg,
                           borderRadius: '6px',
-                          border: '1px solid #E3E8EE',
+                          border: `1px solid ${chartColors.tooltipBorder}`,
+                          color: chartColors.tooltipText,
                           fontSize: '12px',
                         }}
                       />
@@ -213,25 +217,27 @@ export default function AnalyticsPage() {
                     data={summary.requests_by_hour}
                     margin={{ top: 8, right: 8, bottom: 0, left: -24 }}
                   >
-                    <CartesianGrid stroke="#E3E8EE" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={chartColors.grid} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="hour"
                       interval={3}
                       tickFormatter={(h) => `${h}:00`}
-                      tick={{ fill: '#5B6675', fontSize: 11 }}
+                      tick={{ fill: chartColors.tick, fontSize: 11 }}
                       tickLine={false}
-                      axisLine={{ stroke: '#E3E8EE' }}
+                      axisLine={{ stroke: chartColors.grid }}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fill: '#5B6675', fontSize: 11 }}
+                      tick={{ fill: chartColors.tick, fontSize: 11 }}
                       tickLine={false}
                       axisLine={false}
                     />
                     <Tooltip
                       contentStyle={{
+                        backgroundColor: chartColors.tooltipBg,
                         borderRadius: '6px',
-                        border: '1px solid #E3E8EE',
+                        border: `1px solid ${chartColors.tooltipBorder}`,
+                        color: chartColors.tooltipText,
                         fontSize: '12px',
                       }}
                     />
@@ -249,7 +255,7 @@ export default function AnalyticsPage() {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[13px]">
-                    <thead className="border-b border-border bg-page text-[12px] font-medium text-muted">
+                    <thead className="border-b border-border bg-surface-muted text-[12px] font-medium text-muted">
                       <tr>
                         <th className="px-4 py-2">Solver</th>
                         <th className="px-3 py-2 text-right">Runs</th>

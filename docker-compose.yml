@@ -22,6 +22,9 @@ services:
       - "8000:8000"
     environment:
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      - TOMTOM_API_KEY=${TOMTOM_API_KEY:-}
+      - TOMTOM_BASE_URL=${TOMTOM_BASE_URL:-https://api.tomtom.com}
+      - TRAFFIC_REFRESH_SECONDS=${TRAFFIC_REFRESH_SECONDS:-60}
       - VALHALLA_URL=${VALHALLA_URL:-}
       - STADIA_API_KEY=${STADIA_API_KEY:-}
       - OSRM_URL=${OSRM_URL:-https://router.project-osrm.org}
