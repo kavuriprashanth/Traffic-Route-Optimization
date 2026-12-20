@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: meridian-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: VALHALLA_URL
+        sync: false
+      - key: STADIA_API_KEY
+        sync: false
+      - key: OSRM_URL
+        value: https://router.project-osrm.org
+      - key: NOMINATIM_URL
+        value: https://nominatim.openstreetmap.org
+      - key: NOMINATIM_USER_AGENT
+        sync: false
