@@ -2,89 +2,114 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  getCurrentClockTime,
-  parseDepartureTimeToDate,
-  computeArrivalClockTime
-} from '../src/utils/timeUtils.ts';
-import { TrafficNetwork } from '../src/models/trafficModel.js';
-import { runDijkstra } from '../src/algorithms/dijkstra.js';
-import { runQGA } from '../src/algorithms/qga.js';
-import { runQUBOAnnealing } from '../src/algorithms/quboAnnealing.js';
-import { runClassicalGA } from '../src/algorithms/classicalGa.js';
+  NAV_ITEMS,
+  VEHICLE_MODES,
+  HONEST_LABELS,
+} from '../src/lib/constants.js';
+import {
+  classifyCongestion,
+  formatDurationMinutes,
+  formatDistanceKm,
+  formatRatio,
+  buildApiUrl,
+} from '../src/lib/formatters.js';
+import {
+  formatClockHour,
+  formatCo2Kg,
+  buildCsv,
+} from '../src/lib/dataHelpers.js';
+import {
+  SOLVER_OPTIONS,
+  NETWORK_OPTIONS,
+  mergeConvergenceSeries,
+} from '../src/lib/labConstants.js';
 
-function createSampleNetwork() {
-  return new TrafficNetwork({
-    id: 'test-4-node',
-    name: 'Test 4-Node Corridor',
-    description: 'Unit test road graph',
-    nodes: [
-      { id: 1, label: 'Origin', x: 0, y: 0 },
-      { id: 2, label: 'North', x: 1, y: 1 },
-      { id: 3, label: 'South', x: 1, y: -1 },
-      { id: 4, label: 'Dest', x: 2, y: 0 },
-      { id: 5, label: 'Isolated', x: 3, y: 3 }
-    ],
-    links: [
-      { id: '1-2', from: 1, to: 2, t0: 5, capacity: 40 },
-      { id: '2-4', from: 2, to: 4, t0: 5, capacity: 40 },
-      { id: '1-3', from: 1, to: 3, t0: 7, capacity: 60 },
-      { id: '3-4', from: 3, to: 4, t0: 6, capacity: 60 }
+test('navigation defines the six Meridian pages in order', () => {
+  assert.deepEqual(
+    NAV_ITEMS.map((item) => item.label),
+    [
+      'Overview',
+      'Route Planner',
+      'Traffic Intelligence',
+      'Algorithm Comparison',
+      'Benchmark Arena',
+      'Analytics',
     ]
+  );
+});
+
+test('vehicle modes map cleanly to backend Valhalla costing names', () => {
+  assert.deepEqual(
+    VEHICLE_MODES.map((m) => [m.id, m.costing]),
+    [
+      ['car', 'auto'],
+      ['motorcycle', 'motorcycle'],
+      ['truck', 'truck'],
+    ]
+  );
+});
+
+test('honesty labels clearly state simulated BPR and classical CPU execution', () => {
+  assert.match(HONEST_LABELS.trafficModel, /simulated/i);
+  assert.doesNotMatch(HONEST_LABELS.trafficModel, /^live traffic/i);
+  assert.match(HONEST_LABELS.quantumNote, /classical cpu/i);
+  assert.match(HONEST_LABELS.osmAttribution, /OpenStreetMap contributors/);
+});
+
+test('classifyCongestion assigns semantic bands and colors', () => {
+  assert.equal(classifyCongestion(0.25).id, 'free');
+  assert.equal(classifyCongestion(0.65).id, 'moderate');
+  assert.equal(classifyCongestion(0.9).id, 'heavy');
+  assert.equal(classifyCongestion(1.15).id, 'severe');
+  assert.equal(classifyCongestion(NaN).id, 'unknown');
+  assert.equal(classifyCongestion(-0.1).id, 'unknown');
+});
+
+test('formatters handle valid values and invalid inputs honestly', () => {
+  assert.equal(formatDurationMinutes(0.5), '30 s');
+  assert.equal(formatDurationMinutes(12.34), '12.3 min');
+  assert.equal(formatDurationMinutes(75), '1 h 15 min');
+  assert.equal(formatDurationMinutes(NaN), '—');
+
+  assert.equal(formatDistanceKm(4.256), '4.26 km');
+  assert.equal(formatDistanceKm(-1), '—');
+
+  assert.equal(formatRatio(0.9412, 2), '0.94');
+  assert.equal(formatRatio(Infinity), '—');
+
+  assert.equal(buildApiUrl('http://localhost:8000/', '/api/v1/health'), 'http://localhost:8000/api/v1/health');
+  assert.equal(buildApiUrl('', 'api/v1/health'), '/api/v1/health');
+});
+
+test('dataHelpers formats clock hours, CO2, and escapes CSV cells', () => {
+  assert.equal(formatClockHour(17.5), '17:30');
+  assert.equal(formatClockHour(9.0), '09:00');
+  assert.equal(formatClockHour(NaN), '—');
+
+  assert.equal(formatCo2Kg(2.456), '2.46 kg');
+  assert.equal(formatCo2Kg(-0.1), '—');
+
+  const csv = buildCsv(['Name', 'Note'], [['Route 1', 'Has, "quotes"']]);
+  assert.equal(csv, 'Name,Note\nRoute 1,"Has, ""quotes"""');
+});
+
+test('labConstants exposes honest network coordinate systems and merges convergence series', () => {
+  assert.equal(SOLVER_OPTIONS.length, 5);
+  assert.equal(
+    NETWORK_OPTIONS.find((n) => n.id === 'sioux_falls')?.coordinateSystem,
+    'schematic'
+  );
+  assert.equal(
+    NETWORK_OPTIONS.find((n) => n.id === 'hyderabad')?.coordinateSystem,
+    'wgs84'
+  );
+  const merged = mergeConvergenceSeries({
+    CGA: [{ step: 0, best_tstt: 200 }, { step: 2, best_tstt: 150 }],
+    QIGA: [{ step: 0, best_tstt: 200 }, { step: 1, best_tstt: 170 }],
   });
-}
-
-test('timeUtils formats current time and computes departure/arrival offsets accurately', () => {
-  const fixedDate = new Date(2026, 0, 15, 8, 30, 0);
-  const clock = getCurrentClockTime(fixedDate);
-  assert.match(clock, /8:30/);
-
-  const parsed = parseDepartureTimeToDate('09:15 AM');
-  assert.equal(parsed.getHours(), 9);
-  assert.equal(parsed.getMinutes(), 15);
-
-  const arrival = computeArrivalClockTime('09:15 AM', 45);
-  assert.match(arrival, /10:00/);
-});
-
-test('TrafficNetwork enumerates candidate paths and respects unreachable nodes and BPR incidents', () => {
-  const net = createSampleNetwork();
-  const paths = net.findCandidatePaths(1, 4, 4);
-  assert.equal(paths.length, 2);
-  assert.deepEqual(paths[0].nodes, [1, 2, 4]);
-  assert.equal(paths[0].baseCost, 10);
-
-  const unreachable = net.findCandidatePaths(1, 5, 4);
-  assert.deepEqual(unreachable, []);
-
-  // Incident reduces effective capacity and raises BPR travel time
-  const baseCap = net.getEffectiveCapacity(net.links[0]);
-  net.setIncident('1-2', 0.25, 'Blocked lane');
-  const incCap = net.getEffectiveCapacity(net.links[0]);
-  assert.ok(incCap < baseCap);
-});
-
-test('runDijkstra finds minimum free-flow path and avoids fabricated path for unreachable target', () => {
-  const net = createSampleNetwork();
-  const res = runDijkstra(net, [{ id: 0, origin: 1, dest: 4 }]);
-  assert.equal(res.algorithm, 'DIJKSTRA');
-  assert.deepEqual(res.routes[0].nodes, [1, 2, 4]);
-
-  const broken = runDijkstra(net, [{ id: 0, origin: 1, dest: 5 }]);
-  assert.deepEqual(broken.routes[0].nodes, []);
-  assert.equal(broken.routes[0].baseCost, Infinity);
-});
-
-test('Classical GA, QUBO, and QGA produce finite metrics and convergence history', () => {
-  const net = createSampleNetwork();
-  const trips = Array.from({ length: 12 }, (_, idx) => ({ id: idx, origin: 1, dest: 4 }));
-
-  const cga = runClassicalGA(net, trips, { popSize: 8, maxGenerations: 8 });
-  const qubo = runQUBOAnnealing(net, trips, { maxSteps: 10 });
-  const qga = runQGA(net, trips, { popSize: 8, maxGenerations: 8 });
-
-  for (const res of [cga, qubo, qga]) {
-    assert.ok(res && res.metrics);
-    assert.ok(Number.isFinite(res.metrics.totalTravelTime) && res.metrics.totalTravelTime > 0);
-    assert.ok(res.convergenceHistory.length > 0);
-  }
+  assert.deepEqual(merged, [
+    { step: 0, CGA: 200, QIGA: 200 },
+    { step: 1, QIGA: 170 },
+    { step: 2, CGA: 150 },
+  ]);
 });

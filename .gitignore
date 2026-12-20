@@ -22,18 +22,21 @@ __pycache__/
 venv/
 env/
 .pytest_cache/
+.ruff_cache/
 
 # Environment
 .env
 .env*.local
 
-# Datasets & Large Files
+# Large raw datasets & OSMnx HTTP cache (prebuilt .json.gz graph stays tracked)
 data/osm/*.pbf
 data/osm/*.osm
-experiments/results/*.csv
-experiments/results/*.json
+cache/
+backend/data/raw/
+backend/data/*.db
+backend/data/*.db-*
 
-# Editor
+# Editor / OS
 .vscode/*
 !.vscode/extensions.json
 .idea/
