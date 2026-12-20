@@ -52,7 +52,7 @@ export interface TrafficSignalInfo {
   timeToCrossMins: number; // General time to cross
   bikeTimeToCrossSec: number; // Bike lane-filtering wait time
   carTimeToCrossMins: number; // Car wait time
-  heavyTimeToCrossMins: number; // Heavy vehicle clearance wait time
+  busTimeToCrossMins: number; // Bus clearance wait time
   vcRatio: number;
   congestionTier: 'low' | 'moderate' | 'high';
 }

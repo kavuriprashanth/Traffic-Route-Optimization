@@ -1,12 +1,12 @@
 import { RoadEdge } from './road';
 
-export type VehicleMode = 'bike' | 'car' | 'heavy_vehicle' | 'motorcycle' | 'motor_scooter';
+export type VehicleMode = 'bike' | 'car' | 'bus' | 'walk' | 'motorcycle' | 'motor_scooter';
 
 export interface VehicleModeConfig {
   id: VehicleMode;
   name: string;
   subtitle: string;
-  stadiaCosting: 'auto' | 'motorcycle' | 'motor_scooter' | 'truck' | 'bus';
+  stadiaCosting: 'auto' | 'motorcycle' | 'motor_scooter' | 'bus' | 'pedestrian';
   fuelRateLPer100Km: number;
   fuelDelayPenaltyLPerMin: number;
   co2PerLitre: number;

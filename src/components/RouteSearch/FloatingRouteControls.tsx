@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   MapPin, Locate, MousePointer, ArrowUpDown,
-  Car, Bike, Truck, Clock, Sparkles, X, ChevronDown, ChevronUp,
+  Car, Bike, Bus, Footprints, Clock, Sparkles, X, ChevronDown, ChevronUp,
   Sliders, Check, Minimize2, Maximize2
 } from 'lucide-react';
 import { INDIA_LOCATIONS } from '../../data/static/indiaGeoData';
@@ -89,12 +89,14 @@ export default function FloatingRouteControls({
   const originSuggestions = filterLocations(originSearch || sourceQuery);
   const destSuggestions = filterLocations(destSearch || destQuery);
 
-  const currentVehicle: 'car' | 'bike' | 'heavy_vehicle' =
+  const currentVehicle: 'car' | 'bike' | 'bus' | 'walk' =
     vehicleMode === 'car'
       ? 'car'
-      : vehicleMode === 'bike' || vehicleMode === 'motorcycle' || vehicleMode === 'motor_scooter'
-        ? 'bike'
-        : 'heavy_vehicle';
+      : vehicleMode === 'bus'
+        ? 'bus'
+        : vehicleMode === 'walk'
+          ? 'walk'
+          : 'bike';
 
   const handleSetQuickTime = (type: 'now' | '15' | '30' | '60') => {
     if (type === 'now') {
@@ -331,11 +333,19 @@ export default function FloatingRouteControls({
         </button>
         <button
           type="button"
-          className={`vehicle-chip-btn ${currentVehicle === 'heavy_vehicle' ? 'active' : ''}`}
-          onClick={() => setVehicleMode('heavy_vehicle')}
+          className={`vehicle-chip-btn ${currentVehicle === 'bus' ? 'active' : ''}`}
+          onClick={() => setVehicleMode('bus')}
         >
-          <Truck size={14} />
-          <span>Heavy</span>
+          <Bus size={14} />
+          <span>Bus</span>
+        </button>
+        <button
+          type="button"
+          className={`vehicle-chip-btn ${currentVehicle === 'walk' ? 'active' : ''}`}
+          onClick={() => setVehicleMode('walk')}
+        >
+          <Footprints size={14} />
+          <span>Walk</span>
         </button>
       </div>
 

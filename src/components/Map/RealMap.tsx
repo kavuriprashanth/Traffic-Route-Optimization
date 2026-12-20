@@ -660,20 +660,27 @@ export default function RealMap({
     if (activeRoute && activeRoute.polylineCoords) {
       const validActiveCoords = activeRoute.polylineCoords.filter(c => isValidLatLng(c));
       if (validActiveCoords.length >= 2) {
-        // Glow underlay halo so segment transitions are completely seamless
         L.polyline(validActiveCoords, {
-          color: '#0f172a',
-          weight: 10,
-          opacity: 0.65,
+          color: '#00D9FF',
+          weight: 13,
+          opacity: 0.3,
           lineCap: 'round',
           lineJoin: 'round'
         }).addTo(layersRef.current.routesLayer!);
 
-        if (!showTrafficLayer) {
+        L.polyline(validActiveCoords, {
+          color: '#0f172a',
+          weight: 11,
+          opacity: 0.8,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(layersRef.current.routesLayer!);
+
+        if (!showTrafficLayer || vehicleMode === 'walk') {
           L.polyline(validActiveCoords, {
-            color: '#00D9FF',
-            weight: 6,
-            opacity: 0.95,
+            color: vehicleMode === 'walk' ? '#38bdf8' : '#00D9FF',
+            weight: 7,
+            opacity: 1,
             lineCap: 'round',
             lineJoin: 'round'
           }).addTo(layersRef.current.routesLayer!);
@@ -721,6 +728,10 @@ export default function RealMap({
     if (!map || !layersRef.current.signalsLayer) return;
 
     layersRef.current.signalsLayer.clearLayers();
+    if (vehicleMode === 'walk') {
+      setSelectedSignal(null);
+      return;
+    }
     if (!showTrafficLayer) return;
 
     const activeRoute = alternativeRoutes.find(r => r.algorithm === activeSelectedRouteKey) || recommendedRoute;
@@ -743,7 +754,9 @@ export default function RealMap({
       const marker = L.marker([sig.lat, sig.lng], { icon, zIndexOffset: 850 });
 
       const phaseBg = sig.currentPhase === 'RED' ? '#ef4444' : sig.currentPhase === 'YELLOW' ? '#f59e0b' : '#22c55e';
-      const formattedVehicleTime = vehicleMode === 'bike' ? `${sig.bikeTimeToCrossSec} sec` : `${sig.timeToCrossMins} min`;
+      const formattedVehicleTime = vehicleMode === 'bike'
+        ? `${sig.bikeTimeToCrossSec} sec`
+        : `${sig.timeToCrossMins} min`;
 
       marker.on('click', () => {
         setSelectedSignal(sig);
@@ -811,9 +824,9 @@ export default function RealMap({
               <span style="color: #cbd5e1;">🚗 Car / 4-Wheeler:</span>
               <strong style="color: #f59e0b;">~${sig.carTimeToCrossMins} min (Queue delay)</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; padding: 4px; ${vehicleMode === 'heavy_vehicle' ? 'background: rgba(239, 68, 68, 0.15); border-radius: 4px;' : ''}">
-              <span style="color: #cbd5e1;">🚚 Heavy Vehicle / Truck:</span>
-              <strong style="color: #ef4444;">~${sig.heavyTimeToCrossMins} min (Multi-cycle)</strong>
+            <div style="display: flex; justify-content: space-between; padding: 4px; ${vehicleMode === 'bus' ? 'background: rgba(239, 68, 68, 0.15); border-radius: 4px;' : ''}">
+              <span style="color: #cbd5e1;">🚌 Bus:</span>
+              <strong style="color: #ef4444;">~${sig.busTimeToCrossMins} min (Multi-cycle)</strong>
             </div>
           </div>
 
@@ -1020,8 +1033,41 @@ export default function RealMap({
           zIndex: 10,
           display: 'flex',
           flexDirection: 'column',
+          alignItems: 'flex-end',
           gap: '6px'
         }}>
+          {onToggleGpsTracking && (
+            <div className="map-live-location-panel">
+              <button
+                type="button"
+                onClick={onToggleGpsTracking}
+                className={`map-live-location-toggle ${isGpsTracking ? 'active' : ''}`}
+                title={isGpsTracking ? 'Stop live location tracking' : 'Start live location tracking'}
+                aria-label={isGpsTracking ? 'Stop live location tracking' : 'Start live location tracking'}
+                aria-pressed={isGpsTracking}
+              >
+                <Locate size={16} aria-hidden="true" />
+                <span>{isGpsTracking ? 'Stop tracking' : 'Start tracking'}</span>
+              </button>
+              <span className="map-live-location-status" role="status" aria-live="polite" aria-atomic="true">
+                {gpsPosition && gpsStatus === 'active'
+                  ? `Live location active · ±${gpsPosition.accuracy} m`
+                  : gpsStatus === 'acquiring'
+                    ? 'Getting your location...'
+                    : gpsPosition && isGpsTracking
+                      ? `Waiting for a fresh fix · Last accuracy ±${gpsPosition.accuracy} m`
+                    : isGpsTracking
+                      ? 'Waiting for a GPS fix...'
+                      : 'Location tracking is off'}
+              </span>
+              {gpsErrorMsg && (
+                <span className="map-live-location-error" role="alert">
+                  {gpsErrorMsg}
+                </span>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleFitRoute}
@@ -1035,6 +1081,7 @@ export default function RealMap({
           <button
             type="button"
             onClick={handleCenterOnUser}
+            disabled={!gpsPosition}
             className="map-control-btn"
             title={gpsPosition ? "Center on My Location" : "Acquire GPS Location"}
             aria-label="Center on My Location"
@@ -1284,7 +1331,11 @@ export default function RealMap({
               Time to Cross ({vehicleMode.toUpperCase()})
             </div>
             <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#38bdf8' }}>
-              {vehicleMode === 'bike' ? `${selectedSignal.bikeTimeToCrossSec} sec` : `${selectedSignal.timeToCrossMins} min`}
+              {vehicleMode === 'walk'
+                ? 'No signal wait'
+                : vehicleMode === 'bike'
+                  ? `${selectedSignal.bikeTimeToCrossSec} sec`
+                  : `${selectedSignal.timeToCrossMins} min`}
             </div>
             <div style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
               Queue: <strong>{selectedSignal.queueLengthMeters}m</strong> ({selectedSignal.queueVehicles} vehicles in approach)
@@ -1301,9 +1352,9 @@ export default function RealMap({
               <span>🚗 Car / 4-Wheeler:</span>
               <strong style={{ color: '#f59e0b' }}>~{selectedSignal.carTimeToCrossMins} min (Standard queue)</strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 4px', background: vehicleMode === 'heavy_vehicle' ? 'rgba(239, 68, 68, 0.15)' : 'transparent', borderRadius: '4px' }}>
-              <span>🚚 Heavy Vehicle:</span>
-              <strong style={{ color: '#ef4444' }}>~{selectedSignal.heavyTimeToCrossMins} min (Multi-cycle wait)</strong>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 4px', background: vehicleMode === 'bus' ? 'rgba(239, 68, 68, 0.15)' : 'transparent', borderRadius: '4px' }}>
+              <span>🚌 Bus:</span>
+              <strong style={{ color: '#ef4444' }}>~{selectedSignal.busTimeToCrossMins} min (Multi-cycle wait)</strong>
             </div>
           </div>
 

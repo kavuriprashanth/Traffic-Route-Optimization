@@ -52,7 +52,7 @@ export default function RouteOptimizationPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSingleRouteLimited, setIsSingleRouteLimited] = useState<boolean>(false);
 
-  // Vehicle Mode: car | bike | heavy_vehicle
+  // Vehicle Mode: car | bike | bus | walk
   const [vehicleMode, setVehicleMode] = useState<VehicleMode>('car');
   // Accurate real current time for departure
   const [departureTime, setDepartureTime] = useState<string>(() => getCurrentClockTime());
@@ -91,6 +91,10 @@ export default function RouteOptimizationPage({
 
   // Live GPS Tracker
   const gpsTracker = useGpsTracker();
+  const gpsPosition = gpsTracker.position;
+  const gpsStatus = gpsTracker.status;
+  const startGpsTracking = gpsTracker.startTracking;
+  const gpsOriginPendingRef = useRef(false);
 
   // Navigation Mode States
   const [isNavigating, setIsNavigating] = useState<boolean>(false);
@@ -261,47 +265,55 @@ export default function RouteOptimizationPage({
 
   // Handle One-Click Current GPS Location for Origin
   const handleUseCurrentLocationAsOrigin = useCallback(() => {
-    if (gpsTracker.position) {
-      const orig: GeographicLocation = {
+    if (gpsPosition && gpsStatus === 'active') {
+      const position = gpsPosition;
+      const origin: GeographicLocation = {
         id: 'current_gps_origin',
-        name: `Your Location (${gpsTracker.position.lat.toFixed(4)}, ${gpsTracker.position.lng.toFixed(4)})`,
+        name: `Your Location (${position.lat.toFixed(4)}, ${position.lng.toFixed(4)})`,
         shortName: 'Your Location (GPS)',
         type: 'GPS Location',
-        lat: gpsTracker.position.lat,
-        lng: gpsTracker.position.lng,
+        lat: position.lat,
+        lng: position.lng,
         keywords: ['current', 'gps', 'origin']
       };
-      setSourceLoc(orig);
-      setSourceQuery(orig.shortName);
+      setSourceLoc(origin);
+      setSourceQuery(origin.shortName);
       if (destLoc) {
-        handleRunOptimization(orig);
+        handleRunOptimization(origin, destLoc, origin.shortName, destQuery);
       }
-    } else if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const orig: GeographicLocation = {
-            id: 'current_gps_origin',
-            name: `Your Location (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
-            shortName: 'Your Location (GPS)',
-            type: 'GPS Location',
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            keywords: ['current', 'gps', 'origin']
-          };
-          setSourceLoc(orig);
-          setSourceQuery(orig.shortName);
-          if (destLoc) {
-            handleRunOptimization(orig);
-          }
-        },
-        (err) => {
-          console.warn('Geolocation error:', err);
-          setErrorMsg('Could not acquire GPS position. Please check browser permissions.');
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
+      return;
     }
-  }, [destLoc, gpsTracker.position, handleRunOptimization]);
+
+    gpsOriginPendingRef.current = true;
+    startGpsTracking();
+  }, [destLoc, destQuery, gpsPosition, gpsStatus, handleRunOptimization, startGpsTracking]);
+
+  useEffect(() => {
+    if (gpsOriginPendingRef.current && gpsTracker.position) {
+      gpsOriginPendingRef.current = false;
+      const position = gpsTracker.position;
+      const origin: GeographicLocation = {
+        id: 'current_gps_origin',
+        name: `Your Location (${position.lat.toFixed(4)}, ${position.lng.toFixed(4)})`,
+        shortName: 'Your Location (GPS)',
+        type: 'GPS Location',
+        lat: position.lat,
+        lng: position.lng,
+        keywords: ['current', 'gps', 'origin']
+      };
+      setSourceLoc(origin);
+      setSourceQuery(origin.shortName);
+      if (destLoc) {
+        handleRunOptimization(origin, destLoc, origin.shortName, destQuery);
+      }
+    } else if (
+      gpsOriginPendingRef.current &&
+      !gpsTracker.isTracking &&
+      ['idle', 'denied', 'unsupported'].includes(gpsTracker.status)
+    ) {
+      gpsOriginPendingRef.current = false;
+    }
+  }, [destLoc, destQuery, gpsTracker.isTracking, gpsTracker.position, gpsTracker.status, handleRunOptimization]);
 
   // Handle Map Click for Coordinate Selection
   const handleMapClick = useCallback((lat: number, lng: number) => {
@@ -400,7 +412,13 @@ export default function RouteOptimizationPage({
         lat: coord[0],
         lng: coord[1],
         accuracy: 5,
-        speed: (activeRoute.vehicleMode === 'bike' ? 45 : 60) + (Math.random() * 6 - 3),
+        speed: (activeRoute.vehicleMode === 'walk'
+          ? 5
+          : activeRoute.vehicleMode === 'bike'
+            ? 45
+            : activeRoute.vehicleMode === 'bus'
+              ? 40
+              : 60) + (Math.random() * 6 - 3),
         heading: 90,
         altitude: null,
         timestamp: Date.now()

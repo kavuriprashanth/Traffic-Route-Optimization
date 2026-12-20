@@ -45,6 +45,7 @@ export function useGpsTracker(): UseGpsTrackerReturn {
     }
     setIsTracking(false);
     setStatus('idle');
+    setPosition(null);
     setErrorMsg(null);
   }, []);
 
@@ -63,6 +64,7 @@ export function useGpsTracker(): UseGpsTrackerReturn {
 
     setIsTracking(true);
     setStatus('acquiring');
+    setPosition(null);
     setErrorMsg(null);
 
     const handleSuccess = (pos: GeolocationPosition) => {
@@ -103,6 +105,15 @@ export function useGpsTracker(): UseGpsTrackerReturn {
 
       setErrorMsg(friendlyMsg);
       setStatus(newStatus);
+
+      if (newStatus === 'denied') {
+        if (watchIdRef.current !== null) {
+          navigator.geolocation.clearWatch(watchIdRef.current);
+          watchIdRef.current = null;
+        }
+        setIsTracking(false);
+        setPosition(null);
+      }
     };
 
     const options: PositionOptions = {

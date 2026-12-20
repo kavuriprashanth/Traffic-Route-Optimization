@@ -350,24 +350,26 @@ export function evaluateTrafficSignal(
   }
   const carTimeToCrossMins = Math.max(0.1, Math.round((carWaitSec / 60) * 10) / 10);
 
-  // 3. Heavy Vehicle (Truck / Commercial): Slower acceleration, clearance penalty, multi-cycle delay if long queue
-  let heavyWaitSec = 0;
+  // 3. Bus: Slower acceleration, clearance penalty, multi-cycle delay if long queue
+  let busWaitSec = 0;
   if (currentPhase === 'RED') {
     const multiCyclePenalty = isPeak && queueVehicles > 22 ? cycle : 0;
-    heavyWaitSec = timeRemainingSec + (queueVehicles * 4.2) + multiCyclePenalty;
+    busWaitSec = timeRemainingSec + (queueVehicles * 4.2) + multiCyclePenalty;
   } else if (currentPhase === 'YELLOW') {
-    heavyWaitSec = timeRemainingSec + sig.baseRedSec + (queueVehicles * 4.2);
+    busWaitSec = timeRemainingSec + sig.baseRedSec + (queueVehicles * 4.2);
   } else {
-    heavyWaitSec = Math.max(25, Math.round(queueVehicles * 2.5));
+    busWaitSec = Math.max(25, Math.round(queueVehicles * 2.5));
   }
-  const heavyTimeToCrossMins = Math.max(0.3, Math.round((heavyWaitSec / 60) * 10) / 10);
+  const busTimeToCrossMins = Math.max(0.3, Math.round((busWaitSec / 60) * 10) / 10);
 
   // Selected vehicle cross time
   let timeToCrossMins = carTimeToCrossMins;
   if (vehicleMode === 'bike') {
     timeToCrossMins = Math.round((bikeTimeToCrossSec / 60) * 10) / 10;
-  } else if (vehicleMode === 'heavy_vehicle') {
-    timeToCrossMins = heavyTimeToCrossMins;
+  } else if (vehicleMode === 'bus') {
+    timeToCrossMins = busTimeToCrossMins;
+  } else if (vehicleMode === 'walk') {
+    timeToCrossMins = 0;
   }
 
   let congestionTier: 'low' | 'moderate' | 'high' = 'low';
@@ -393,7 +395,7 @@ export function evaluateTrafficSignal(
     timeToCrossMins,
     bikeTimeToCrossSec,
     carTimeToCrossMins,
-    heavyTimeToCrossMins,
+    busTimeToCrossMins,
     vcRatio,
     congestionTier
   };
@@ -426,7 +428,7 @@ export function getSignalsAlongRoute(
 
       // Exclude access-controlled expressways (ORR and PVNR elevated deck have zero signals)
       const isORR = (lat < 17.430 && lng < 78.360) || (lat < 17.380 && lng < 78.430);
-      if (isORR && vehicleMode === 'heavy_vehicle') {
+      if (isORR && vehicleMode === 'bus') {
         continue;
       }
 
@@ -514,11 +516,11 @@ export function getTrafficColoredSegments(
 
     // C. Check if on Outer Ring Road (ORR) or Expressway (always free flow green)
     const isORR = (lat < 17.430 && lng < 78.360) || (lat < 17.380 && lng < 78.430);
-    if (isORR && vehicleMode === 'heavy_vehicle') {
+    if (isORR && vehicleMode === 'bus') {
       pointCongestion.push({
         status: 'free',
         color: '#22c55e',
-        label: 'Normal Flow: ORR 8-Lane Freight Bypass',
+        label: 'Normal Flow: ORR Bypass',
         speedKmH: 70,
         vcRatio: 0.45
       });
@@ -526,7 +528,15 @@ export function getTrafficColoredSegments(
     }
 
     // D. Evaluate vehicle mode and period
-    if (vehicleMode === 'bike') {
+    if (vehicleMode === 'walk') {
+      pointCongestion.push({
+        status: 'free',
+        color: '#38bdf8',
+        label: 'Pedestrian Route',
+        speedKmH: 5,
+        vcRatio: 0
+      });
+    } else if (vehicleMode === 'bike') {
       // Bikes filter through most traffic, so only major bottlenecks turn yellow, rare red
       if (isNearBottleneckSignal && period.isPeak) {
         pointCongestion.push({
@@ -546,7 +556,7 @@ export function getTrafficColoredSegments(
         });
       }
     } else {
-      // Car / Heavy vehicle traffic logic
+      // Car / Bus traffic logic
       if (isNearBottleneckSignal && period.isPeak) {
         pointCongestion.push({
           status: 'high',

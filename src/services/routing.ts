@@ -1,7 +1,7 @@
 /**
  * Authoritative Road Routing & Quantum-Inspired Optimization Service
  * Integrates Stadia Maps Valhalla & OpenStreetMap / OSRM Routing Engines with genuine road network geometry.
- * Supports distinct vehicle profiles (Car / 4-Wheeler, Motorcycle / 2-Wheeler, Motor Scooter).
+ * Supports distinct vehicle profiles (car, bike, bus, pedestrian, and scooter).
  * Evaluates candidate road routes through BPR latency functions and selects Pareto-optimal
  * navigation solutions via Quantum-Inspired Genetic Algorithm (QGA).
  */
@@ -28,15 +28,15 @@ const STADIA_ROUTING_ENDPOINT = 'https://api.stadiamaps.com/route/v1';
 
 // Strategic major arterial corridors in Hyderabad used for legitimate multi-corridor alternative generation
 const HYDERABAD_CORRIDORS = [
-  { id: 'gachibowli_orr', name: 'Nehru Outer Ring Road (ORR West Bypass)', lat: 17.4401, lng: 78.3489, truckEligible: true, bikeEligible: false },
-  { id: 'narsingi_orr', name: 'Narsingi ORR (South-West Freight Bypass)', lat: 17.3825, lng: 78.3615, truckEligible: true, bikeEligible: false },
-  { id: 'balanagar', name: 'Balanagar / NH44 Freight Arterial', lat: 17.4705, lng: 78.4485, truckEligible: true, bikeEligible: true },
-  { id: 'kukatpally', name: 'Kukatpally NH65 Arterial', lat: 17.4875, lng: 78.4089, truckEligible: true, bikeEligible: true },
-  { id: 'jubilee_hills', name: 'Jubilee Hills Road No. 36 (Urban Shortcut)', lat: 17.4319, lng: 78.4073, truckEligible: false, bikeEligible: true },
-  { id: 'tank_bund', name: 'Tank Bund (Hussain Sagar Arterial)', lat: 17.4239, lng: 78.4738, truckEligible: false, bikeEligible: true },
-  { id: 'panjagutta', name: 'Panjagutta Central Arterial', lat: 17.4256, lng: 78.4513, truckEligible: false, bikeEligible: true },
-  { id: 'begumpet', name: 'Begumpet Airport / SP Road Flyover', lat: 17.4441, lng: 78.4682, truckEligible: false, bikeEligible: true },
-  { id: 'mehdipatnam', name: 'Mehdipatnam / PVNR Expressway Corridor', lat: 17.3916, lng: 78.4418, truckEligible: false, bikeEligible: false }
+  { id: 'gachibowli_orr', name: 'Nehru Outer Ring Road (ORR West Bypass)', lat: 17.4401, lng: 78.3489, busEligible: true, bikeEligible: false },
+  { id: 'narsingi_orr', name: 'Narsingi ORR (South-West Freight Bypass)', lat: 17.3825, lng: 78.3615, busEligible: true, bikeEligible: false },
+  { id: 'balanagar', name: 'Balanagar / NH44 Freight Arterial', lat: 17.4705, lng: 78.4485, busEligible: true, bikeEligible: true },
+  { id: 'kukatpally', name: 'Kukatpally NH65 Arterial', lat: 17.4875, lng: 78.4089, busEligible: true, bikeEligible: true },
+  { id: 'jubilee_hills', name: 'Jubilee Hills Road No. 36 (Urban Shortcut)', lat: 17.4319, lng: 78.4073, busEligible: false, bikeEligible: true },
+  { id: 'tank_bund', name: 'Tank Bund (Hussain Sagar Arterial)', lat: 17.4239, lng: 78.4738, busEligible: false, bikeEligible: true },
+  { id: 'panjagutta', name: 'Panjagutta Central Arterial', lat: 17.4256, lng: 78.4513, busEligible: false, bikeEligible: true },
+  { id: 'begumpet', name: 'Begumpet Airport / SP Road Flyover', lat: 17.4441, lng: 78.4682, busEligible: false, bikeEligible: true },
+  { id: 'mehdipatnam', name: 'Mehdipatnam / PVNR Expressway Corridor', lat: 17.3916, lng: 78.4418, busEligible: false, bikeEligible: false }
 ];
 
 export const VEHICLE_CONFIGS: Record<VehicleMode, VehicleModeConfig> = {
@@ -66,18 +66,31 @@ export const VEHICLE_CONFIGS: Record<VehicleMode, VehicleModeConfig> = {
     expresswayAllowed: true,
     tag: 'Car (4-Wheeler)'
   },
-  heavy_vehicle: {
-    id: 'heavy_vehicle',
-    name: 'Heavy Vehicle (Truck / Commercial)',
-    subtitle: 'Restricted from PVNR & narrow flyovers; routed via ORR & major freight arterials (Max 50 km/h)',
-    stadiaCosting: 'truck',
+  bus: {
+    id: 'bus',
+    name: 'Bus',
+    subtitle: 'Bus road profile routed along major arterials and suitable bypass corridors',
+    stadiaCosting: 'bus',
     fuelRateLPer100Km: 28.5,
     fuelDelayPenaltyLPerMin: 0.095,
     co2PerLitre: 2.68, // Commercial diesel combustion emission factor
     congestionFactor: 1.45,
-    maxSpeedKmh: 50,
+    maxSpeedKmh: 80,
+    expresswayAllowed: true,
+    tag: 'Bus'
+  },
+  walk: {
+    id: 'walk',
+    name: 'Walking',
+    subtitle: 'Pedestrian routing for walkable paths and streets',
+    stadiaCosting: 'pedestrian',
+    fuelRateLPer100Km: 0,
+    fuelDelayPenaltyLPerMin: 0,
+    co2PerLitre: 0,
+    congestionFactor: 0,
+    maxSpeedKmh: 5,
     expresswayAllowed: false,
-    tag: 'Heavy Vehicle'
+    tag: 'Walking'
   },
   motorcycle: {
     id: 'motorcycle',
@@ -256,7 +269,7 @@ export interface StadiaRouteOptions {
 }
 
 /**
- * Fetches real driving routes from Stadia Maps Valhalla API with supported vehicle costing and alternates.
+ * Fetches real routes from Stadia Maps Valhalla with mode-specific costing and alternates.
  */
 async function fetchStadiaValhallaRoutes(
   startLng: number,
@@ -302,14 +315,10 @@ async function fetchStadiaValhallaRoutes(
     bodyPayload.costing_options[costing].use_highways = parsedOptions.useHighways;
   }
 
-  if (costing === 'truck') {
-    bodyPayload.costing_options.truck = {
-      height: 3.8,
-      width: 2.5,
-      length: 12.0,
-      weight: 16.0,
-      top_speed: 50,
-      use_highways: 0.95
+  if (costing === 'bus') {
+    bodyPayload.costing_options.bus = {
+      top_speed: 80,
+      use_highways: 0.9
     };
   } else if (costing === 'motorcycle') {
     bodyPayload.costing_options.motorcycle = {
@@ -559,7 +568,7 @@ export async function generateRealRoadCandidates(
   let osrmFailureReason: string | null = null;
 
   // 3. Independent Fallback / Augment with OpenStreetMap OSRM router natural alternatives
-  if (candidateList.length < 4) {
+  if (candidateList.length < 4 && vehicleMode !== 'walk') {
     try {
       const primaryRoutes = await fetchOSRMRoute(source.lng, source.lat, dest.lng, dest.lat);
       primaryRoutes.forEach((r, idx) => {
@@ -602,7 +611,7 @@ export async function generateRealRoadCandidates(
 
   if (candidateList.length < 4 && isHyderabadTrip) {
     const eligibleCorridors = HYDERABAD_CORRIDORS.filter(c => {
-      if (vehicleMode === 'heavy_vehicle' && !c.truckEligible) return false;
+      if (vehicleMode === 'bus' && !c.busEligible) return false;
       if ((vehicleMode === 'bike' || vehicleMode === 'motorcycle') && c.bikeEligible === false) return false;
       const dStart = haversineDistance(source.lat, source.lng, c.lat, c.lng);
       const dEnd = haversineDistance(c.lat, c.lng, dest.lat, dest.lng);
@@ -642,8 +651,8 @@ export async function generateRealRoadCandidates(
       throw new Error(`Routing provider error between ${source.shortName || 'Origin'} and ${dest.shortName || 'Destination'}: ${osrmFailureReason}`);
     }
     throw new Error(
-      `No drivable road route could be calculated between ${source.shortName || 'Origin'} and ${dest.shortName || 'Destination'}. ` +
-      `Please verify that both locations have road network connectivity.`
+      `No ${vehicleMode === 'walk' ? 'walkable' : 'drivable road'} route could be calculated between ${source.shortName || 'Origin'} and ${dest.shortName || 'Destination'}. ` +
+      `Please verify that both locations have suitable route connectivity.`
     );
   }
 
@@ -666,16 +675,30 @@ function evaluateCandidateMetrics(
   
   // Base travel time calculation
   let baseTravelTimeMins = Math.max(1, Math.round((cand.durationSeconds / 60) * 10) / 10);
+
+  if (normMode === 'walk') {
+    return {
+      distanceKm,
+      baseTravelTimeMins,
+      actualTravelTimeMins: baseTravelTimeMins,
+      delayMins: 0,
+      fuelLitres: 0,
+      co2Kg: 0,
+      vcRatio: 0,
+      trafficLabel: 'Pedestrian Route',
+      trafficBadgeColor: '#38bdf8',
+      isIncident: false,
+      incidentReason: null
+    };
+  }
   
   // Real-world Speed and Acceleration Constraints by Vehicle Class:
-  if (normMode === 'heavy_vehicle') {
-    // Heavy commercial trucks are capped at 50 km/h by speed governors and traffic laws
+  if (normMode === 'bus') {
     const impliedSpeed = distanceKm / (baseTravelTimeMins / 60);
-    if (impliedSpeed > 50) {
-      baseTravelTimeMins = Math.round((distanceKm / 50 * 60) * 10) / 10;
+    if (impliedSpeed > config.maxSpeedKmh) {
+      baseTravelTimeMins = Math.round((distanceKm / config.maxSpeedKmh * 60) * 10) / 10;
     }
-    // Heavy vehicles have slow inertia, braking distance, and wider turning radius at junctions (+25% duration)
-    baseTravelTimeMins = Math.round(baseTravelTimeMins * 1.25 * 10) / 10;
+    baseTravelTimeMins = Math.round(baseTravelTimeMins * 1.15 * 10) / 10;
   } else if (normMode === 'bike') {
     // 2-wheelers easily filter through urban bottlenecks and queue at lights with immediate acceleration
     baseTravelTimeMins = Math.max(1, Math.round(baseTravelTimeMins * 0.90 * 10) / 10);
