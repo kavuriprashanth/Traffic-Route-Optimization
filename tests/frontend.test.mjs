@@ -13,6 +13,11 @@ import {
   formatRatio,
   buildApiUrl,
 } from '../src/lib/formatters.js';
+import {
+  formatClockHour,
+  formatCo2Kg,
+  buildCsv,
+} from '../src/lib/dataHelpers.js';
 
 test('navigation defines the six Meridian pages in order', () => {
   assert.deepEqual(
@@ -69,4 +74,16 @@ test('formatters handle valid values and invalid inputs honestly', () => {
 
   assert.equal(buildApiUrl('http://localhost:8000/', '/api/v1/health'), 'http://localhost:8000/api/v1/health');
   assert.equal(buildApiUrl('', 'api/v1/health'), '/api/v1/health');
+});
+
+test('dataHelpers formats clock hours, CO2, and escapes CSV cells', () => {
+  assert.equal(formatClockHour(17.5), '17:30');
+  assert.equal(formatClockHour(9.0), '09:00');
+  assert.equal(formatClockHour(NaN), '—');
+
+  assert.equal(formatCo2Kg(2.456), '2.46 kg');
+  assert.equal(formatCo2Kg(-0.1), '—');
+
+  const csv = buildCsv(['Name', 'Note'], [['Route 1', 'Has, "quotes"']]);
+  assert.equal(csv, 'Name,Note\nRoute 1,"Has, ""quotes"""');
 });

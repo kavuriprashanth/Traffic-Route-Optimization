@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import Sidebar from './Sidebar.jsx';
 
 export default function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { pathname } = useLocation();
+  const isFullBleed = pathname === '/planner';
 
   return (
     <div className="flex min-h-screen bg-page text-ink">
@@ -14,7 +16,7 @@ export default function AppShell() {
         <button
           type="button"
           aria-label="Close navigation menu"
-          className="fixed inset-0 z-20 bg-black/20 md:hidden"
+          className="fixed inset-0 z-[1050] bg-black/20 md:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
@@ -33,7 +35,13 @@ export default function AppShell() {
           </button>
         </div>
 
-        <main className="min-w-0 flex-1 px-6 py-5 md:px-7 md:py-6">
+        <main
+          className={
+            isFullBleed
+              ? 'relative min-w-0 flex-1 overflow-hidden'
+              : 'min-w-0 flex-1 px-5 py-5 md:px-7 md:py-6'
+          }
+        >
           <Outlet />
         </main>
       </div>

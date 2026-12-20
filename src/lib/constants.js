@@ -25,6 +25,8 @@ export const HONEST_LABELS = {
   osmTileUrl: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
 };
 
+export const HYDERABAD_CENTER = [17.4326, 78.4272];
+
 export const CONGESTION_BANDS = [
   { id: 'free', label: 'Free', maxVc: 0.5, color: '#16A34A' },
   { id: 'moderate', label: 'Moderate', maxVc: 0.8, color: '#D97706' },

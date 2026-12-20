@@ -6,8 +6,8 @@ export default function Sidebar({ isOpen, onNavigate }) {
     <aside
       aria-label="Primary navigation"
       className={[
-        'fixed inset-y-0 left-0 z-30 flex w-52 shrink-0 flex-col border-r border-border bg-surface transition-transform duration-150',
-        'md:static md:translate-x-0',
+        'fixed inset-y-0 left-0 z-[1100] flex w-52 shrink-0 flex-col border-r border-border bg-surface transition-transform duration-150',
+        'md:static md:z-auto md:translate-x-0',
         isOpen ? 'translate-x-0' : '-translate-x-full',
       ].join(' ')}
     >
