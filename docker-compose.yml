@@ -37,3 +37,19 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+
+  # Optional self-hosted Valhalla routing engine (~1 GB RAM minimum for regional extract).
+  # Start with: docker compose --profile valhalla up
+  valhalla:
+    profiles: ["valhalla"]
+    image: ghcr.io/gis-ops/docker-valhalla/valhalla:latest
+    ports:
+      - "8002:8002"
+    environment:
+      - serve_tiles=True
+      - use_tiles_ignore_pbf=True
+    volumes:
+      - valhalla_data:/custom_files
+
+volumes:
+  valhalla_data:
