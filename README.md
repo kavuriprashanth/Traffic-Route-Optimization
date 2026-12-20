@@ -2,7 +2,7 @@
 
 A minimal, reproducible **route decision-support platform and traffic optimization algorithm lab** built on **one shared directed road graph**.
 
-- **Navigate (`Overview`, `Route Planner`, `Traffic Intelligence`):** real road geometry via a server-side routing proxy (Valhalla → Stadia fallback → OSRM fallback → local Hyderabad OSMnx graph fallback), vehicle modes (`car`, `motorcycle`, `truck`), segment-level simulated BPR congestion, active incidents, and turn-by-turn directions.
+- **Navigate (`Overview`, `Route Planner`, `Traffic Intelligence`):** real road geometry via a server-side routing proxy (Valhalla → Stadia fallback → OSRM fallback → local Hyderabad OSMnx graph fallback), vehicle modes (`car`, `motorcycle`, `truck`) plus Valhalla pedestrian routing (`walk`), segment-level simulated BPR congestion, active incidents, GPS progress, and turn-by-turn navigation. Walking ETA does not include simulated vehicle traffic delay; walk routes require a Valhalla provider and never fall back to driving-only routers or the vehicle graph.
 - **Lab (`Algorithm Comparison`, `Benchmark Arena`, `Analytics`):** reproducible Python solvers (`Dijkstra`, `A*`, `Classical GA`, `QIGA`, `QUBO` simulated annealing) benchmarked against a certified **Frank-Wolfe System Optimum (SO) lower bound**, with ±95% Student-t CIs, QUBO dimensions, SQLite run history, and JSON/CSV exports.
 
 ---

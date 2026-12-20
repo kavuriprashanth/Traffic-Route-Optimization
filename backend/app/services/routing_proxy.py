@@ -38,12 +38,14 @@ VALHALLA_COSTING: dict[VehicleMode, str] = {
     "car": "auto",
     "motorcycle": "motorcycle",
     "truck": "truck",
+    "walk": "pedestrian",
 }
 
 VEHICLE_CO2_FACTOR: dict[VehicleMode, float] = {
     "car": CO2_KG_PER_VEH_KM,
     "motorcycle": 0.065,
     "truck": 0.38,
+    "walk": 0.0,
 }
 
 PROVIDER_LABELS: dict[str, str] = {
@@ -53,6 +55,10 @@ PROVIDER_LABELS: dict[str, str] = {
     "osrm_public": "OSRM fallback",
     "hyderabad_osmnx_graph": "Local Hyderabad OSMnx graph (offline fallback)",
 }
+
+
+class RoutingUnavailableError(RuntimeError):
+    """Raised when no configured provider can safely route the requested mode."""
 
 
 def decode_polyline(encoded: str, precision: int = 6) -> list[list[float]]:
@@ -164,7 +170,11 @@ class RoutingProxy:
         max_vc = max(vc_values) if vc_values else 0.0
         avg_delay_factor = sum(delay_factors) / len(delay_factors) if delay_factors else 1.0
         # Apply simulated BPR congestion multiplier cleanly over free-flow base duration.
-        duration_min = max(base_duration_min, base_duration_min * avg_delay_factor)
+        duration_min = (
+            base_duration_min
+            if mode == "walk"
+            else max(base_duration_min, base_duration_min * avg_delay_factor)
+        )
         delay_min = max(0.0, duration_min - base_duration_min)
         co2_kg = distance_km * VEHICLE_CO2_FACTOR[mode]
 
@@ -173,7 +183,11 @@ class RoutingProxy:
             label=label,
             is_selected_default=is_primary,
             provider=provider,
-            data_source_label=f"{PROVIDER_LABELS[provider]} · Simulated BPR congestion",
+            data_source_label=(
+                f"{PROVIDER_LABELS[provider]} · Pedestrian route; vehicle BPR delay not applied"
+                if mode == "walk"
+                else f"{PROVIDER_LABELS[provider]} · Simulated BPR congestion"
+            ),
             costing_used=costing_used,
             costing_note=costing_note,
             distance_km=round(distance_km, 2),
@@ -185,11 +199,15 @@ class RoutingProxy:
             max_vc=round(max_vc, 3),
             traffic_mode="simulated_bpr",
             live_traffic_applied=False,
-            traffic_delay_source="MODELLED (simulated BPR overlay)",
+            traffic_delay_source=(
+                "NOT_APPLICABLE (pedestrian ETA)"
+                if mode == "walk"
+                else "MODELLED (simulated BPR overlay)"
+            ),
             data_sources={
                 "geometry": "LIVE" if provider != "hyderabad_osmnx_graph" else "MODELLED",
-                "duration": "MODELLED",
-                "delay": "MODELLED",
+                "duration": "ESTIMATED" if mode == "walk" else "MODELLED",
+                "delay": "UNAVAILABLE" if mode == "walk" else "MODELLED",
                 "congestion_overlay": "MODELLED",
                 "vc_ratio": "MODELLED",
                 "co2": "ESTIMATED",
@@ -276,12 +294,22 @@ class RoutingProxy:
                     base_duration_min=base_min,
                     geometry=geometry,
                     steps=steps,
-                    warnings=[],
+                    warnings=(
+                        [
+                            "Pedestrian access depends on provider map data; "
+                            "simulated vehicle congestion is not included in the walking ETA."
+                        ]
+                        if req.mode == "walk"
+                        else []
+                    ),
                 )
             )
         return options
 
     def _call_osrm(self, req: RouteRequest) -> list[RouteOption]:
+        if req.mode == "walk":
+            raise ValueError("The public OSRM endpoint only provides driving routes.")
+
         coords = (
             f"{req.origin.lng},{req.origin.lat};"
             f"{req.destination.lng},{req.destination.lat}"
@@ -354,6 +382,9 @@ class RoutingProxy:
 
     def _call_local_graph(self, req: RouteRequest) -> list[RouteOption]:
         """Fallback routing on the shared Hyderabad OSMnx graph using penalized alternatives."""
+        if req.mode == "walk":
+            raise ValueError("The local Hyderabad graph does not validate pedestrian access.")
+
         hyd = load_network("hyderabad")
 
         def _snap(lat: float, lng: float) -> str:
@@ -454,6 +485,11 @@ class RoutingProxy:
         return options
 
     def compute_routes(self, req: RouteRequest) -> RouteResponse:
+        if req.mode == "walk" and req.prefer_local_graph:
+            raise ValueError(
+                "Walk mode requires Valhalla pedestrian routing; disable local graph mode."
+            )
+
         attempted: list[str] = []
         options: list[RouteOption] = []
         primary_provider = ""
@@ -461,7 +497,7 @@ class RoutingProxy:
         fallback_warnings: list[str] = []
 
         if not req.prefer_local_graph:
-            if self.tomtom_client.is_configured:
+            if self.tomtom_client.is_configured and req.mode != "walk":
                 attempted.append("tomtom_routing")
                 try:
                     options = self.tomtom_routing.compute_routes(req)
@@ -500,7 +536,7 @@ class RoutingProxy:
                 except (httpx.HTTPError, ValueError, KeyError):
                     options = []
 
-            if not options and self.settings.osrm_url:
+            if not options and self.settings.osrm_url and req.mode != "walk":
                 attempted.append("osrm_public")
                 try:
                     options = self._call_osrm(req)
@@ -509,6 +545,11 @@ class RoutingProxy:
                     options = []
 
         if not options:
+            if req.mode == "walk":
+                raise RoutingUnavailableError(
+                    "Pedestrian routing is unavailable. Configure a Valhalla provider "
+                    "(self-hosted or Stadia Maps); driving-only fallbacks are not used."
+                )
             attempted.append("hyderabad_osmnx_graph")
             options = self._call_local_graph(req)
             primary_provider = "hyderabad_osmnx_graph"

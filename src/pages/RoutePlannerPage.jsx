@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CircleMarker, Polyline, Tooltip } from 'react-leaflet';
 import {
   ArrowUpDown,
@@ -23,6 +23,7 @@ import { useLiveTraffic } from '../hooks/liveTrafficContext.js';
 import { CONGESTION_BANDS, HYDERABAD_CENTER, VEHICLE_MODES } from '../lib/constants.js';
 import { formatDistanceKm, formatDurationMinutes } from '../lib/formatters.js';
 import { formatCo2Kg } from '../lib/dataHelpers.js';
+import { distanceBetweenPointsMeters, getActiveStepIndex, getRouteProgress } from '../lib/navigation.js';
 
 const PRIORITY_OPTIONS = [
   { id: 'fastest', label: 'Fastest' },
@@ -53,6 +54,8 @@ const DEFAULT_DEST = {
 export default function RoutePlannerPage() {
   const live = useLiveTraffic();
   const gps = useGpsTracker();
+  const [isNavigating, setIsNavigating] = useState(false);
+  const navigationOwnsGpsRef = useRef(false);
 
   const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
   const [destination, setDestination] = useState(DEFAULT_DEST);
@@ -75,12 +78,37 @@ export default function RoutePlannerPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  const stopNavigation = () => {
+    setIsNavigating(false);
+    if (navigationOwnsGpsRef.current) gps.stop();
+    navigationOwnsGpsRef.current = false;
+  };
+
+  const handleToggleNavigation = () => {
+    if (isNavigating) {
+      stopNavigation();
+      return;
+    }
+
+    if (!selectedRoute || selectedRoute.geometry?.length < 2) {
+      setError('Calculate a route before starting navigation.');
+      return;
+    }
+
+    setError(null);
+    setIsNavigating(true);
+    setStepsOpen(true);
+    navigationOwnsGpsRef.current = !gps.tracking;
+    if (!gps.tracking) gps.start();
+  };
+
   const handleFindRoutes = async (event) => {
     if (event) event.preventDefault();
     if (!origin || !destination) {
       setError('Select both an origin and a destination.');
       return;
     }
+    if (isNavigating) stopNavigation();
     setLoading(true);
     setError(null);
     try {
@@ -129,6 +157,30 @@ export default function RoutePlannerPage() {
   const flowSegments = live.data?.flow_segments || [];
   const liveIncidents = live.data?.live_incidents || [];
   const modelledIncidents = live.data?.modelled_incidents || [];
+  const navigationProgress = useMemo(
+    () =>
+      isNavigating && gps.position
+        ? getRouteProgress(gps.position, selectedRoute?.geometry)
+        : null,
+    [gps.position, isNavigating, selectedRoute]
+  );
+  const activeStepIndex = navigationProgress
+    ? getActiveStepIndex(selectedRoute?.steps, navigationProgress.distanceAlongKm)
+    : -1;
+  const activeStep = activeStepIndex >= 0 ? selectedRoute?.steps?.[activeStepIndex] : null;
+  const isOffRoute =
+    navigationProgress &&
+    navigationProgress.distanceFromRouteM > Math.max(75, (gps.position?.accuracyM || 0) * 2);
+  const hasArrived =
+    navigationProgress &&
+    selectedRoute?.geometry?.length > 0 &&
+    distanceBetweenPointsMeters(
+      gps.position,
+      {
+        lat: selectedRoute.geometry[selectedRoute.geometry.length - 1][0],
+        lng: selectedRoute.geometry[selectedRoute.geometry.length - 1][1],
+      }
+    ) < 30;
 
   const fitPositions = useMemo(() => {
     if (selectedRoute?.geometry?.length >= 2) return selectedRoute.geometry;
@@ -148,7 +200,7 @@ export default function RoutePlannerPage() {
         )}
 
         {/* Optional live TomTom flow corridor overlay */}
-        {showTrafficFlow &&
+        {showTrafficFlow && mode !== 'walk' &&
           flowSegments.map((seg) => (
             <Polyline
               key={`flow-${seg.id}`}
@@ -187,9 +239,9 @@ export default function RoutePlannerPage() {
           <>
             <Polyline
               positions={selectedRoute.geometry}
-              pathOptions={{ color: '#1A73E8', weight: showTrafficFlow ? 8.5 : 5.5, opacity: 0.92 }}
+              pathOptions={{ color: '#1A73E8', weight: showTrafficFlow && mode !== 'walk' ? 8.5 : 5.5, opacity: 0.92 }}
             />
-            {showTrafficFlow &&
+            {showTrafficFlow && mode !== 'walk' &&
               selectedRoute.segments.map((seg, idx) => (
                 <Polyline
                   key={`${selectedRoute.id}-seg-${idx}`}
@@ -263,7 +315,9 @@ export default function RoutePlannerPage() {
           <div className="min-w-0">
             <h1 className="text-[15px] font-semibold leading-tight text-ink">Route Planner</h1>
             <p className="truncate text-[11px] text-muted">
-              {routeData?.live_traffic_applied
+              {mode === 'walk'
+                ? 'Pedestrian routing; vehicle traffic delays are not applied'
+                : routeData?.live_traffic_applied
                 ? 'TomTom live traffic-aware routing'
                 : 'Uses TomTom live traffic when available'}
             </p>
@@ -342,18 +396,22 @@ export default function RoutePlannerPage() {
 
             <div>
               <span className="mb-1 block text-[12px] font-medium text-muted">Vehicle mode</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 {VEHICLE_MODES.map((m) => (
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setMode(m.id)}
+                    onClick={() => {
+                      setMode(m.id);
+                      if (m.id === 'walk') setPreferLocalGraph(false);
+                    }}
+                    disabled={isNavigating}
                     aria-pressed={mode === m.id}
                     className={`rounded-control border py-1.5 text-[12px] font-medium transition-colors ${
                       mode === m.id
                         ? 'border-accent bg-accent-soft text-accent'
                         : 'border-border bg-surface text-muted hover:bg-page hover:text-ink'
-                    }`}
+                    } disabled:cursor-not-allowed disabled:opacity-50`}
                   >
                     {m.label}
                   </button>
@@ -372,7 +430,8 @@ export default function RoutePlannerPage() {
                 id="planner-priority-select"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
-                className="w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-[13px] text-ink"
+                disabled={isNavigating}
+                className="w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-[13px] text-ink disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {PRIORITY_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -387,9 +446,10 @@ export default function RoutePlannerPage() {
                 type="checkbox"
                 checked={preferLocalGraph}
                 onChange={(e) => setPreferLocalGraph(e.target.checked)}
+                disabled={mode === 'walk' || isNavigating}
                 className="rounded border-border accent-accent"
               />
-              Use local Hyderabad graph only (offline)
+              Use local Hyderabad graph only (offline){mode === 'walk' ? ' — unavailable for Walk' : ''}
             </label>
 
             {/* Distinct spaced action buttons — fixes previous concatenated "Find routesGPS" defect */}
@@ -426,9 +486,10 @@ export default function RoutePlannerPage() {
                     type="checkbox"
                     checked={showTrafficFlow}
                     onChange={(e) => setShowTrafficFlow(e.target.checked)}
+                    disabled={mode === 'walk'}
                     className="accent-accent"
                   />
-                  Traffic flow
+                  Traffic flow{mode === 'walk' ? ' (vehicle data)' : ''}
                 </label>
                 <label className="flex items-center gap-1.5">
                   <input
@@ -460,7 +521,7 @@ export default function RoutePlannerPage() {
               </div>
             </div>
 
-            {gps.error && <p className="text-[12px] text-[#B91C1C] dark:text-[#F87171]">GPS: {gps.error}</p>}
+            {gps.error && <p role="alert" className="text-[12px] text-[#B91C1C] dark:text-[#F87171]">GPS: {gps.error}</p>}
             {error && (
               <p
                 role="alert"
@@ -543,8 +604,10 @@ export default function RoutePlannerPage() {
                       return (
                         <tr
                           key={r.id}
-                          onClick={() => setSelectedIndex(idx)}
-                          className={`cursor-pointer ${
+                          onClick={() => {
+                            if (!isNavigating) setSelectedIndex(idx);
+                          }}
+                          className={`${isNavigating ? 'cursor-default' : 'cursor-pointer'} ${
                             active ? 'bg-accent-soft' : 'hover:bg-page'
                           }`}
                         >
@@ -573,6 +636,56 @@ export default function RoutePlannerPage() {
                 </table>
               </div>
 
+              <section
+                aria-label="Turn-by-turn navigation"
+                className="rounded-control border border-border bg-surface-muted p-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                      {isNavigating ? 'Navigation active' : 'Ready to navigate'}
+                    </p>
+                    <p className="mt-1 text-[13px] font-medium leading-snug text-ink">
+                      {!isNavigating
+                        ? 'Start navigation to follow this route with GPS.'
+                        : !gps.position
+                          ? 'Waiting for GPS location…'
+                          : hasArrived
+                            ? 'You have arrived at your destination.'
+                            : isOffRoute
+                              ? 'You are away from the highlighted route. Return to it to continue guidance.'
+                              : activeStep?.instruction || 'Continue along the highlighted route.'}
+                    </p>
+                    {isNavigating && gps.position && navigationProgress && !hasArrived && (
+                      <p className="mt-1 text-[11px] text-muted">
+                        {formatDistanceKm(
+                          Math.max(0, selectedRoute.distance_km - navigationProgress.distanceAlongKm)
+                        )}{' '}
+                        remaining · GPS ±{Math.round(gps.position.accuracyM || 0)} m
+                      </p>
+                    )}
+                    {isNavigating && gps.error && (
+                      <p role="alert" className="mt-1 text-[11px] text-[#B91C1C] dark:text-[#F87171]">
+                        GPS unavailable: {gps.error}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleNavigation}
+                    aria-pressed={isNavigating}
+                    className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-control px-3 py-2 text-[12px] font-semibold whitespace-nowrap ${
+                      isNavigating
+                        ? 'border border-[#B91C1C] bg-[#FEF2F2] text-[#B91C1C] dark:border-[#7F1D1D] dark:bg-[#450A0A] dark:text-[#FCA5A5]'
+                        : 'bg-accent text-white hover:bg-accent-hover'
+                    }`}
+                  >
+                    <Navigation size={14} />
+                    {isNavigating ? 'End navigation' : 'Start Navigation'}
+                  </button>
+                </div>
+              </section>
+
               <div className="border-t border-border pt-2.5">
                 <button
                   type="button"
@@ -587,7 +700,10 @@ export default function RoutePlannerPage() {
                     {selectedRoute.steps.map((step, idx) => (
                       <li
                         key={idx}
-                        className="flex items-start justify-between gap-2 border-b border-border/60 pb-1.5 last:border-b-0"
+                        aria-current={isNavigating && idx === activeStepIndex ? 'step' : undefined}
+                        className={`flex items-start justify-between gap-2 border-b border-border/60 pb-1.5 last:border-b-0 ${
+                          isNavigating && idx === activeStepIndex ? 'font-semibold text-accent' : ''
+                        }`}
                       >
                         <span className="text-ink">
                           {idx + 1}. {step.instruction}

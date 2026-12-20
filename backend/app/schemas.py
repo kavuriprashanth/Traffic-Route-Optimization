@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-VehicleMode = Literal["car", "motorcycle", "truck"]
+VehicleMode = Literal["car", "motorcycle", "truck", "walk"]
 RoutePriority = Literal["fastest", "shortest", "low_congestion", "eco", "balanced"]
 NetworkId = Literal["sioux_falls", "hyderabad"]
 SolverName = Literal["DIJKSTRA", "ASTAR", "CGA", "QIGA", "QUBO"]

@@ -22,7 +22,7 @@ from app.schemas import (
 )
 from app.services.benchmark_service import execute_benchmark
 from app.services.geocoding_proxy import GeocodingError, GeocodingProxy
-from app.services.routing_proxy import RoutingProxy
+from app.services.routing_proxy import RoutingProxy, RoutingUnavailableError
 from app.services.tomtom.client import TomTomClient
 from app.services.tomtom.live_manager import LiveTrafficManager
 from app.services.traffic_state import TrafficStateManager
@@ -211,6 +211,8 @@ def create_app(
     def _run_route(req: RouteRequest) -> RouteResponse:
         try:
             resp = routing_proxy.compute_routes(req)
+        except RoutingUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:

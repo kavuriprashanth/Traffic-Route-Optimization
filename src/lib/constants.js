@@ -16,6 +16,7 @@ export const VEHICLE_MODES = [
   { id: 'car', label: 'Car', costing: 'auto' },
   { id: 'motorcycle', label: 'Motorcycle', costing: 'motorcycle' },
   { id: 'truck', label: 'Truck', costing: 'truck' },
+  { id: 'walk', label: 'Walk', costing: 'pedestrian' },
 ];
 
 export const HONEST_LABELS = {
