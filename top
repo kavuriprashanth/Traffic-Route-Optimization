@@ -1,0 +1,18 @@
+*   [33m0e315b7[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m Merge pull request
+[31m|[m[32m\[m  
+[31m|[m * [33m86f0577[m[33m ([m[1;31morigin/port-navigation-meridian[m[33m, [m[1;32mport-navigation-meridian[m[33m)[m feat: add pedestrian routing and GPS navigation
+[31m|[m[31m/[m  
+*   [33m154c153[m Merge pull request #3 from kavuriprashanth/rebuild/meridian
+[33m|[m[34m\[m  
+[33m|[m *   [33me1b0d8d[m[33m ([m[1;31morigin/rebuild/meridian[m[33m)[m Merge remote-tracking branch 'origin/main' into rebuild/meridian
+[33m|[m [35m|[m[33m\[m  
+[33m|[m [35m|[m[33m/[m  
+[33m|[m[33m/[m[35m|[m   
+* [35m|[m   [33m2430e92[m Merge pull request #2 from kavuriprashanth/rebuild/meridian
+[1;31m|[m[1;32m\[m [35m\[m  
+[1;31m|[m [1;32m|[m * [33mdcf2418[m Integrate live TomTom flow/incidents/routing, route optimizer, polling refresh, and light/dark theme toggle
+[1;31m|[m [1;32m|[m * [33m25114f6[m Fix Render startup: bind uvicorn to PORT env var and serve GET/HEAD root route
+[1;31m|[m [1;32m|[m[1;32m/[m  
+[1;31m|[m * [33m87862df[m Phase 7: add viva documentation, demo script, deployment configs, and final audit README
+[1;31m|[m * [33m0fdcced[m Phase 6: implement Algorithm Comparison, Benchmark Arena with 95% CI and exports, Analytics, and Sioux Falls SVG schematic
+[1;31m|[m * [33m8be4ef9[m Phase 5: implement Traffic Intelligence page matching concept board, incident CRUD UI, and canvas heatmap
