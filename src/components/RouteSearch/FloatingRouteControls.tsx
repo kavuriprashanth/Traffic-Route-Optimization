@@ -186,10 +186,12 @@ export default function FloatingRouteControls({
               type="button"
               className="route-inline-btn"
               onClick={onUseCurrentLocation}
-              title="Use Current GPS Location"
-              aria-label="Use Current GPS Location"
+              title="Use your live GPS location as the route origin"
+              aria-label="Use live location as origin"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', width: 'auto', padding: '0 0.35rem' }}
             >
               <Locate size={13} />
+              <span style={{ fontSize: '0.68rem', whiteSpace: 'nowrap' }}>Live</span>
             </button>
           )}
           {setMapSelectMode && (
