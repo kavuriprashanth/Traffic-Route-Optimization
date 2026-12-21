@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleMarker, Polyline, Tooltip } from 'react-leaflet';
 import {
   ArrowUpDown,
@@ -56,6 +56,7 @@ export default function RoutePlannerPage() {
   const gps = useGpsTracker();
   const [isNavigating, setIsNavigating] = useState(false);
   const navigationOwnsGpsRef = useRef(false);
+  const [gpsOriginPending, setGpsOriginPending] = useState(false);
 
   const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
   const [destination, setDestination] = useState(DEFAULT_DEST);
@@ -77,6 +78,40 @@ export default function RoutePlannerPage() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  const useLiveLocationAsOrigin = () => {
+    setError(null);
+    if (gps.position) {
+      setOrigin({
+        id: 'current-gps-origin',
+        short_name: 'Your live location',
+        name: `Your live location (±${Math.round(gps.position.accuracyM || 0)} m)`,
+        lat: gps.position.lat,
+        lng: gps.position.lng,
+        source: 'browser_gps',
+      });
+      return;
+    }
+    setGpsOriginPending(true);
+    if (!gps.tracking) gps.start();
+  };
+
+  useEffect(() => {
+    if (gpsOriginPending && gps.position) {
+      setOrigin({
+        id: 'current-gps-origin',
+        short_name: 'Your live location',
+        name: `Your live location (±${Math.round(gps.position.accuracyM || 0)} m)`,
+        lat: gps.position.lat,
+        lng: gps.position.lng,
+        source: 'browser_gps',
+      });
+      setGpsOriginPending(false);
+    } else if (gpsOriginPending && gps.error) {
+      setGpsOriginPending(false);
+      setError(`Could not use live location: ${gps.error}`);
+    }
+  }, [gps.error, gps.position, gpsOriginPending]);
 
   const stopNavigation = () => {
     setIsNavigating(false);
@@ -346,6 +381,16 @@ export default function RoutePlannerPage() {
               {/* Spaced controls — fixes previous concatenated "Pin originPin dest" defect */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={useLiveLocationAsOrigin}
+                    aria-label="Use live location as origin"
+                    title="Use your device's live location as the route origin"
+                    className="inline-flex items-center gap-1 rounded-control border border-border bg-surface px-2 py-1 text-[11px] font-medium text-muted hover:bg-page hover:text-ink whitespace-nowrap"
+                  >
+                    <Crosshair size={11} />
+                    {gpsOriginPending ? 'Getting location…' : 'Live location'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPickTarget((t) => (t === 'origin' ? null : 'origin'))}
