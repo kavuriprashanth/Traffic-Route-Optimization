@@ -29,7 +29,10 @@ class LatLng(BaseModel):
 class RouteRequest(BaseModel):
     origin: LatLng
     destination: LatLng
-    mode: VehicleMode = "car"
+    mode: VehicleMode = Field(
+        default="car",
+        description="Routing profile: car, motorcycle, truck, or walk (pedestrian).",
+    )
     priority: RoutePriority = "fastest"
     origin_label: str | None = Field(default=None, max_length=160)
     destination_label: str | None = Field(default=None, max_length=160)
